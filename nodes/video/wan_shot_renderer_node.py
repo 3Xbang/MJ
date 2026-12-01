@@ -31,7 +31,9 @@ from ai_film_editor_nodes.nodes.video._common import (
     get_shots, has_dialogue, load_png, make_progress, md5, parse_link_prompts, parse_shot_numbers, save_png,
     shot_id_of, sub_dir, write_mp4,
 )
-from ai_film_editor_nodes.nodes.video.shot_continuity import link_shots
+from ai_film_editor_nodes.nodes.video.shot_continuity import (
+    PREVIOUS_SHOT_SUFFIX, finalize_render_prompt, link_shots,
+)
 
 logger = logging.getLogger("AFE_WanShotRenderer")
 
@@ -140,10 +142,6 @@ MAX_SEG_FRAMES = 81          # Wan 2.2 14B: one segment is at most ~5 s at 16 fp
 MAX_SHOT_SECONDS = 120.0
 CONTINUE_SUFFIX = (". Continuing the same continuous shot without any cut, same character, "
                    "same location, same lighting")
-PREVIOUS_SHOT_SUFFIX = (
-    " The opening frame is the last moment of the previous shot. Keep this same camera setup "
-    "and continue that motion without a cut, then perform only this shot's action."
-)
 
 
 def plan_segments(duration_seconds: float, fps: int = FPS) -> tuple[list[int], int]:
@@ -365,12 +363,8 @@ class AFE_WanShotRenderer:
                     opening_path = tail
                 else:
                     lines.append(f"  ⚠️ {sid}: 上一镜还没有画面，这一镜改从自己的首帧开口")
-            prompt = build_video_prompt(shot, render_style, speaking)
-            if opening_mode == "tail":
-                prompt += PREVIOUS_SHOT_SUFFIX
-            direction = link_map.get(sid) or shot.get("continuity_prompt") or ""
-            if direction:
-                prompt += " Continuity direction: " + direction
+            prompt = finalize_render_prompt(
+                build_video_prompt(shot, render_style, speaking), shot, opening_mode, link_map.get(sid, ""))
             salt = redo_map.get(sid, 0)
             seed_eff = seed + i + salt * 9973
             with open(kf_path, "rb") as f:

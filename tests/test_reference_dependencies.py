@@ -148,6 +148,48 @@ def _write_current_clip_metadata(project, shot, sid="shot_001", render_sig="rend
     return shot, metadata
 
 
+def test_assembler_accepts_the_continuity_sentence_stored_on_the_clip():
+    from ai_film_editor_nodes.nodes.video.shot_continuity import finalize_render_prompt, link_shots
+    shot = {
+        "shot_id": "shot_001", "scene_id": "scene_001", "character_names": [],
+        "props_list": [], "action": "waits", "duration_seconds": 1,
+        "source_shot_text": "- 地点：纯黑背景\n- 入画：双手\n- 镜头：手部特写\n- 运镜：固定\n- 动作开始：捏住佛珠",
+    }
+    linked = link_shots([shot])[0]
+    style = "3D cartoon"
+    with tempfile.TemporaryDirectory() as project, patch.object(movie_assembler_node, "concat_mp4"):
+        written, metadata = _write_current_clip_metadata(project, linked)
+        prompt = finalize_render_prompt(
+            movie_assembler_node.build_video_prompt(written, style, False), written, "keyframe", "")
+        metadata["prompt_sig"] = movie_assembler_node.md5(prompt)
+        with open(os.path.join(project, "clips", "shot_001.json"), "w", encoding="utf-8") as handle:
+            json.dump(metadata, handle)
+        movie_assembler_node.AFE_MovieAssembler().assemble([shot], project, render_style=style, approved=True)
+
+
+def test_assembler_rejects_a_clip_that_omits_the_continuity_sentence():
+    from ai_film_editor_nodes.nodes.video.shot_continuity import link_shots
+    shot = {
+        "shot_id": "shot_001", "scene_id": "scene_001", "character_names": [],
+        "props_list": [], "action": "waits", "duration_seconds": 1,
+        "source_shot_text": "- 地点：纯黑背景\n- 入画：双手\n- 镜头：手部特写\n- 运镜：固定\n- 动作开始：捏住佛珠",
+    }
+    linked = link_shots([shot])[0]
+    style = "3D cartoon"
+    with tempfile.TemporaryDirectory() as project, patch.object(movie_assembler_node, "concat_mp4"):
+        written, metadata = _write_current_clip_metadata(project, linked)
+        metadata["prompt_sig"] = movie_assembler_node.md5(
+            movie_assembler_node.build_video_prompt(written, style, False))
+        with open(os.path.join(project, "clips", "shot_001.json"), "w", encoding="utf-8") as handle:
+            json.dump(metadata, handle)
+        try:
+            movie_assembler_node.AFE_MovieAssembler().assemble([shot], project, render_style=style, approved=True)
+        except RuntimeError as exc:
+            assert "clip prompt signature is stale" in str(exc)
+        else:
+            raise AssertionError("a clip without the continuity sentence was assembled")
+
+
 def test_assembler_accepts_a_current_audio_copy_with_source_and_audio_signatures():
     shot = {"shot_id": "shot_001", "scene_id": "scene_001", "character_names": [],
             "props_list": [], "action": "waits", "duration_seconds": 1}

@@ -46,6 +46,24 @@ def _filled(*values) -> str:
     return ""
 
 
+PREVIOUS_SHOT_SUFFIX = (
+    " The opening frame is the last moment of the previous shot. Keep this same camera setup "
+    "and continue that motion without a cut, then perform only this shot's action."
+)
+
+
+def finalize_render_prompt(base: str, shot: dict, opening_mode: str = "keyframe",
+                           link_direction: str = "") -> str:
+    """The exact prompt Wan renders and the assembler must accept."""
+    prompt = base or ""
+    if opening_mode == "tail":
+        prompt += PREVIOUS_SHOT_SUFFIX
+    direction = str(link_direction or "").strip() or str((shot or {}).get("continuity_prompt") or "").strip()
+    if direction:
+        prompt += " Continuity direction: " + direction
+    return prompt
+
+
 def continuity_prompt(shot: dict) -> str:
     """The link sentence analysis writes for one shot, taken from the screenplay."""
     text = screenplay_text(shot)

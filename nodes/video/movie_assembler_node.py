@@ -14,9 +14,10 @@ import os
 
 from ai_film_editor_nodes.nodes.video._common import (
     auto_all_input, closed_result, concat_mp4, gate_input, gate_is_open, get_shots, has_dialogue,
-    md5, shot_id_of,
+    md5, parse_link_prompts, shot_id_of,
     split_items, norm_shot_key,
 )
+from ai_film_editor_nodes.nodes.video.shot_continuity import finalize_render_prompt, link_shots
 from ai_film_editor_nodes.nodes.video.shot_prompt_contract import build_video_prompt, render_shared_facts
 
 logger = logging.getLogger("AFE_MovieAssembler")
@@ -113,8 +114,17 @@ def _expected_audio_signature(project: str, sid: str, manifest) -> str:
     return _file_hash(path) if os.path.exists(path) else ""
 
 
+def _opening_mode(project: str, shot: dict) -> str:
+    """Match the renderer: a continued shot opens on the previous tail only when that file exists."""
+    if not shot.get("continues_previous"):
+        return "keyframe"
+    source = str(shot.get("continuity_from") or "")
+    tail = os.path.join(project, "clips", f"{source}_tail.png")
+    return "tail" if source and os.path.exists(tail) else "keyframe"
+
+
 def _clip_current(project: str, shot: dict, sid: str, path: str, render_style: str = "",
-                  audio_manifest="") -> tuple[bool, str]:
+                  audio_manifest="", link_direction: str = "") -> tuple[bool, str]:
     keyframe = os.path.join(project, "keyframes", f"{sid}.png")
     meta_path = os.path.splitext(path)[0] + ".json"
     if not os.path.exists(keyframe):
@@ -154,8 +164,12 @@ def _clip_current(project: str, shot: dict, sid: str, path: str, render_style: s
     expected_contract = md5(render_shared_facts(shot), has_dialogue(shot))
     if meta.get("contract_sig") != expected_contract:
         return False, "clip screenplay contract signature is stale"
-    if render_style and meta.get("prompt_sig") != md5(build_video_prompt(shot, render_style, has_dialogue(shot))):
-        return False, "clip prompt signature is stale"
+    if render_style:
+        expected_prompt = finalize_render_prompt(
+            build_video_prompt(shot, render_style, has_dialogue(shot)),
+            shot, _opening_mode(project, shot), link_direction)
+        if meta.get("prompt_sig") != md5(expected_prompt):
+            return False, "clip prompt signature is stale"
     return True, ""
 
 
@@ -176,6 +190,8 @@ class AFE_MovieAssembler:
                                                "tooltip": "与 Wan 渲染相同的风格，用于合成前提示词签名校验"}),
                 "audio_manifest": ("STRING", {"default": "",
                                                  "tooltip": "当前 TTS 音频 manifest JSON 或路径；用于拒绝旧对白"}),
+                "link_prompts": ("STRING", {"default": "",
+                                            "tooltip": "与视频渲染相同的衔接提示词。手改的句子盖过剧本分析。"}),
                 "skip_shots": ("STRING", {"default": "",
                                           "tooltip": "成片里不要的分镜。例：shot_007, 12"}),
                 "approved": gate_input("把所有分镜视频合成成片"),
@@ -190,11 +206,12 @@ class AFE_MovieAssembler:
     OUTPUT_NODE = True
 
     def assemble(self, shot_sequence, project_dir, output_name="final_movie", skip_shots="",
-                 render_style="", audio_manifest="", approved=False, auto_all=False):
+                 render_style="", audio_manifest="", link_prompts="", approved=False, auto_all=False):
         if not gate_is_open(approved, auto_all):
             return closed_result("成片合成（合成前请确认各分镜视频）", "dr")
         skip = {norm_shot_key(t) for t in split_items(skip_shots)}
-        shots = get_shots(shot_sequence)
+        shots = link_shots(get_shots(shot_sequence))
+        link_map = parse_link_prompts(link_prompts)
         found, missing, invalid, total_s = [], [], [], 0.0
         for i, shot in enumerate(shots):
             sid = shot_id_of(shot, i)
@@ -208,7 +225,7 @@ class AFE_MovieAssembler:
             selected = None
             for candidate in candidates:
                 current, reason = _clip_current(project_dir, shot, sid, candidate, render_style,
-                                                audio_manifest)
+                                                audio_manifest, link_map.get(sid, ""))
                 if current:
                     selected = candidate
                     break
