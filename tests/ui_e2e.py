@@ -109,6 +109,7 @@ def main():
                 page.click("button[data-act=continue-analysis]")
                 wait_idle(page)
             page.wait_for_selector(".chips .chip")
+            page.locator("details.lookup").evaluate("el => { el.open = true }")
             chips = page.inner_text(".chips")
             check("analysis summary shown", "6 个分镜" in chips and "2 个角色" in chips, chips.replace("\n", " "))
             check("shot table has 6 rows", page.locator(".table-wrap tr").count() == 7)

@@ -22,7 +22,7 @@ const S = {
   sel: { cast: {}, scene: {}, kf: {} },
   redo: { cast: {}, scene: {}, kf: {}, video: {} },
   long: {}, links: {}, notes: {}, castNotes: {}, sceneNotes: {}, genders: {}, skip: new Set(),
-  open: {}, tab: 'shots',
+  open: {}, tab: 'shots', beat: '',
   run: null, dock: null,
   clientId: 'afe-' + Math.random().toString(36).slice(2),
   ws: null, saveTimer: null,
@@ -389,7 +389,7 @@ function staleList() {
 
 function renderSide() {
   const v = S.view, a = v.analysis, as = v.assets;
-  let h = '<div class="side-card"><h3>📌 已选用的素材</h3><p class="mini">后面的步骤会使用这里显示的图片。在左边点图片即可更换，这里会马上跟着变。</p>';
+  let h = '<div class="side-card"><h3>这条片在用的图</h3><p class="mini">首帧和视频用的是这里的场景和人物。在左边点另一张，这里马上跟着变。</p>';
   if (a && as) {
     h += '<h4>场景地点参考</h4>';
     (a.scenes || []).forEach((sc, i) => {
@@ -405,7 +405,7 @@ function renderSide() {
       if (it) h += `<div class="sel"><img src="${esc(it.url)}" alt="" class="tall"><span><b>${esc(c.name)}</b><br><small>${it.source === 'upload' ? '你的原图' : '版本 ' + it.variant}</small></span></div>`;
     });
   } else {
-    h += '<p class="mini">还没有素材。完成第 ② 步后，这里会显示你选用的图。</p>';
+    h += '<p class="mini">还没有人物和场景。生成素材之后，这里显示这条片正在用的图。</p>';
   }
   const nKf = ((a && a.shots) || []).filter(x => v.keyframes[x.id]).length;
   if (nKf) h += `<h4>首帧</h4><p class="mini">已有 ${nKf} 个分镜首帧。视频使用每个分镜当前选用的版本。</p>`;
@@ -428,7 +428,7 @@ const prereqOk = n => n === 1 || (S.view && S.view.has_analysis && (n === 2 || d
 function render() {
   if (!S.view) return;
   renderBanner(); renderStepper(); renderSide();
-  const html = [renderStep1(), renderStep2(), renderStep3(), renderStep4(), renderStep5()].join('');
+  const html = [renderStep1(), renderBoard(), renderStep2(), renderStep3(), renderStep4(), renderStep5()].join('');
   const keepScroll = window.scrollY;
   const ta = document.activeElement && document.activeElement.tagName === 'TEXTAREA';
   if (!ta) { $('#steps').innerHTML = html; window.scrollTo(0, keepScroll); }
@@ -438,10 +438,10 @@ function render() {
 function renderBanner() {
   const s = S.settings;
   $('#banner').innerHTML = s.test_mode
-    ? `<div class="banner test"><div class="grow"><b>🧪 试跑模式已开启</b>：③④⑤ 步只处理前 <input type="number" min="1" max="50" style="width:70px" data-set="test_shots" data-type="int" value="${esc(s.test_shots)}"> 个分镜，用来快速检查画面和效果，节省时间。<br>确认效果没问题后，关闭试跑，再重新点击 ③ ④ ⑤ 生成完整影片（已画好的内容不会重做）。</div>
-       <label class="switch"><input type="checkbox" data-set="test_mode" data-type="bool" checked> 试跑模式</label></div>`
-    : `<div class="banner live"><div class="grow"><b>🎞 完整影片模式</b>：③④⑤ 步会处理剧本里的全部分镜，耗时较长。</div>
-       <label class="switch"><input type="checkbox" data-set="test_mode" data-type="bool"> 试跑模式</label></div>`;
+    ? `<div class="banner test"><div class="grow"><b>试跑模式已开启</b>：先做前 <input type="number" min="1" max="50" style="width:64px" data-set="test_shots" data-type="int" value="${esc(s.test_shots)}"> 镜。关掉之后再画，会把整条片做完，已经画好的不重做。</div>
+       <label class="switch"><input type="checkbox" data-set="test_mode" data-type="bool" checked> 试跑</label></div>`
+    : `<div class="banner live"><div class="grow"><b>整条片</b>：按剧本里的全部镜头往下画。</div>
+       <label class="switch"><input type="checkbox" data-set="test_mode" data-type="bool"> 试跑</label></div>`;
 }
 
 function renderStepper() {
@@ -451,17 +451,17 @@ function renderStepper() {
     const busy = S.run && S.run.stage === st.n;
     const stale = staleSet.has(st.n);
     const cls = busy ? 'busy' : stale ? 'stale' : done(st.n) ? 'done' : st.n === cur ? 'cur' : '';
-    const status = busy ? '进行中…' : stale ? '⚠ 需要更新' : done(st.n) ? '已完成' : st.n === cur ? '轮到这一步' : '未开始';
+    const status = busy ? '进行中' : stale ? '要更新' : done(st.n) ? '好了' : st.n === cur ? '接着做' : '还没做';
     return `<button class="step-chip ${cls}" data-act="goto" data-step="${st.n}"><span class="n">${done(st.n) && !busy ? '✓' : st.n}</span>
       <span><span class="t">${st.title}</span><br><span class="s">${status}</span></span></button>`;
   }).join('');
 }
 
 function card(n, title, bodyHtml) {
-  const isOpen = !!S.open[n];
-  const tag = S.run && S.run.stage === n ? '<span class="tag">进行中…</span>' : done(n) ? '<span class="tag ok">已完成</span>' : '';
+  const isOpen = n === 1 || !!S.open[n];
+  const tag = S.run && S.run.stage === n ? '<span class="tag">进行中</span>' : done(n) ? '<span class="tag ok">好了</span>' : '';
   return `<section class="card ${isOpen ? '' : 'closed'}" data-step="${n}">
-    <div class="head" data-act="toggle" data-step="${n}"><h2>${STEPS[n - 1].verb.slice(0, 1)} ${title}</h2>${tag}<span>${isOpen ? '▲' : '▼'}</span></div>
+    <div class="head" data-act="toggle" data-step="${n}"><h2>${title}</h2>${tag}</div>
     <div class="body">${bodyHtml}</div></section>`;
 }
 const runBtn = n => `<button class="primary" data-act="run" data-stage="${n}" ${(S.run || !prereqOk(n)) ? 'disabled' : ''}>${STEPS[n - 1].verb}</button>`;
@@ -474,6 +474,10 @@ function shotJobLabel(b) {
 function renderAnalysisProgress() {
   const p = S.view.analysis_progress;
   if (!p || p.analysis_status === 'none') return '';
+  const batches = p.batches || [];
+  const started = (p.target_shot_count || 0) > 0 || (p.completed_shot_count || 0) > 0
+    || batches.some(b => b.status && b.status !== 'pending') || p.current_batch;
+  if (!started && p.analysis_status !== 'complete') return '';
   const oneByOne = Number(p.batch_size) === 1;
   const current = p.current_batch ? (oneByOne ? `正在分析镜头 ${p.current_batch}` : `第 ${p.current_batch} 批`)
     : (p.failed_batches || []).length ? '等待重试' : '等待继续';
@@ -486,28 +490,43 @@ function renderAnalysisProgress() {
     <div class="row batch-actions"><button class="primary small" data-act="continue-analysis" ${S.run || p.analysis_status === 'complete' ? 'disabled' : ''}>${oneByOne ? '继续下一镜' : '继续分析'}</button>
       <button class="small" data-act="cancel-analysis" ${S.run ? '' : 'disabled'}>${S.run && S.run.submissionPending ? '取消提交并恢复' : '取消'}</button></div></div>`;
 }
-function shotEditors(shots) {
+function filmReel(shots) {
   if (!shots || !shots.length) return '';
-  return `<h3 style="margin:18px 0 0">每镜衔接</h3>
-    <div class="note">衔接提示词在分析时按剧本填好。同一机位接上一镜的最后一秒，换机位从这一镜首帧开口，后面是这一镜的入画、镜头和动作。改了格子里的句子，就按你改的画。</div>
-    <div class="shot-editors">${shots.map(x => `<div class="shot-edit">
-      <div class="id">${esc(x.id)} <span class="meta">${esc(x.scene || '')}</span></div>
-      ${x.continuity ? `<div class="meta">${esc(x.continuity_note || (x.continuity === 'continue' ? '接上一镜的最后一秒' : '新机位，从这一镜首帧开口'))}</div>` : ''}
-      <label>时长 <input type="number" min="3" max="120" data-long="${esc(x.id)}" value="${esc(S.long[x.id] || '')}" placeholder="${esc(x.duration || S.settings.seconds_per_shot)}" style="width:70px"> 秒</label>
-      <label class="link-label">衔接提示词<textarea data-link="${esc(x.id)}" data-auto="${esc(x.continuity_prompt || '')}" rows="3">${esc(S.links[x.id] || x.continuity_prompt || '')}</textarea></label>
-    </div>`).join('')}</div>`;
+  const v = S.view;
+  const linked = shots.filter(x => x.continuity === 'continue').length;
+  const rows = shots.map(x => {
+    const cont = x.continuity === 'continue';
+    const from = String(x.continuity_from || '').replace(/^shot_/i, '');
+    const note = cont ? `接上 ${from || '上一镜'}` : '新机位';
+    const sentence = S.links[x.id] || x.continuity_prompt || x.action_start || '';
+    const secs = S.long[x.id] || x.duration || '';
+    const kf = (v.keyframes || {})[x.id];
+    const who = (x.chars || []).filter(Boolean).join('、');
+    const open = S.beat === x.id;
+    const num = String(x.id || '').replace(/^shot_/i, '');
+    return `<article class="slate-row ${cont ? 'cont' : 'cut'} ${open ? 'open' : ''}">
+      <b class="no">${esc(num)}</b>
+      <span class="dur">${esc(secs)}<small>秒</small></span>
+      <span class="cam">${esc(note)}</span>
+      <div class="what">
+        <strong>${esc(x.scene || '未标注场景')}</strong>
+        <span>${esc([who, x.action_start].filter(Boolean).join(' · '))}</span>
+        ${open ? `<label class="link-label">这一镜的句子<textarea data-link="${esc(x.id)}" data-auto="${esc(x.continuity_prompt || '')}" rows="3">${esc(sentence)}</textarea></label>` : `<p class="line">${esc(sentence)}</p>`}
+      </div>
+      <div class="pic">${kf ? `<img src="${esc(kf)}" alt="" loading="lazy">` : '<span class="ph">首帧</span>'}</div>
+      <button class="small ghost" data-act="beat" data-shot="${esc(x.id)}">${open ? '收起' : '改这句'}</button>
+    </article>`;
+  }).join('');
+  return `<div class="slate-meta">共 ${shots.length} 镜，同一机位 ${linked} 处。点「改这句」只改这一镜的说法，不改剧本。</div>
+    <div class="slate">${rows}</div>`;
 }
-/* step 1 — script */
-function renderStep1() {
-  const s = S.settings, a = S.view.analysis;
-  let result = renderAnalysisProgress();
-  if (S.view.stale_analysis) {
-    result = `<div class="batch-error stale-analysis">${esc(S.view.stale_analysis_message || '旧剧本分析已隐藏，请继续当前剧本的分析。')}</div>` + result;
-  }
+function renderBoard() {
+  const a = S.view.analysis;
+  const shots = (a && a.shots) || [];
+  let lookup = '';
   if (a) {
-    const shots = a.shots || [];
-    const chips = `<div class="chips"><span class="chip">🎬 ${shots.length} 个分镜</span><span class="chip">🏞 ${(a.scenes || []).length} 个场景</span>
-      <span class="chip">👥 ${(a.cast || []).length} 个角色</span><span class="chip">🔧 ${(a.props || []).length} 件道具</span></div>`;
+    const chips = `<div class="chips"><span class="chip">${shots.length} 个分镜</span><span class="chip">${(a.scenes || []).length} 个场景</span>
+      <span class="chip">${(a.cast || []).length} 个角色</span><span class="chip">${(a.props || []).length} 件道具</span></div>`;
     const tabs = [['shots', '分镜表'], ['cast', '角色'], ['scenes', '场景'], ['props', '道具']];
     let tbl = '';
     if (S.tab === 'shots') {
@@ -528,15 +547,34 @@ function renderStep1() {
       tbl = `<table><tr><th>道具</th><th>出现分镜</th></tr>${(a.props || []).map(c =>
         `<tr><td>${esc(c.name || c.prop_name)}</td><td>${esc((c.shot_appearances || c.appears_in_shots || []).join(', '))}</td></tr>`).join('')}</table>`;
     }
-    result += `<h3 style="margin:18px 0 0">分析结果</h3>${chips}
+    lookup = `${chips}
+      <details class="lookup"><summary>对照表</summary>
       <div class="tabs">${tabs.map(([k, t]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${t}</button>`).join('')}</div>
-      <div class="table-wrap">${tbl}</div>
-      ${shotEditors(shots)}
-      <div class="note">请对照剧本检查场景数量、角色外貌是否正确。有误就修改剧本后重新点「分析剧本」。重新分析会让后面的步骤重新来过。</div>`;
+      <div class="table-wrap">${tbl}</div></details>`;
+  }
+  const body = shots.length ? filmReel(shots) : `<div class="empty-board">
+      <h2>镜头表</h2>
+      <p>把剧本贴在左边，点「分析剧本」。</p>
+      <p>分析之后，每一镜按时间排在这里。同一机位写成接上上一镜，换机位写成新机位。人物、首帧、视频和成片从上面的进度打开，不用再翻四层折叠页。</p>
+    </div>`;
+  return `<section class="board">
+    <div class="board-top">
+      <h2>镜头</h2>
+      <div class="board-actions">${runBtn(2)}${runBtn(3)}${runBtn(4)}${runBtn(5)}</div>
+    </div>
+    ${body}
+    ${lookup}
+  </section>`;
+}
+/* step 1 — script */
+function renderStep1() {
+  const s = S.settings;
+  let result = renderAnalysisProgress();
+  if (S.view.stale_analysis) {
+    result = `<div class="batch-error stale-analysis">${esc(S.view.stale_analysis_message || '旧剧本分析已隐藏，请继续当前剧本的分析。')}</div>` + result;
   }
   return card(1, '剧本', `
-    ${result}
-    <p class="help">把完整剧本粘贴到下面。AI 会把它拆成一个个分镜，并整理出场景、角色和道具。</p>
+    <p class="help">完整剧本贴在这里。写了「镜头 001（3 秒）」就按标题决定镜数和时长。</p>
     <textarea data-set="script" placeholder="在这里粘贴剧本…">${esc(s.script)}</textarea>
     <div class="row">
       <div class="field"><label>画风</label><select data-set="style">${(S.opts.styles || []).map(x => opt(x, x, s.style)).join('')}</select></div>
@@ -544,7 +582,8 @@ function renderStep1() {
       <div class="field"><label>每个分镜（秒）</label><input type="number" min="5" max="60" data-set="seconds_per_shot" data-type="int" value="${esc(s.seconds_per_shot)}"></div>
       ${runBtn(1)}
     </div>
-    <div class="note">剧本里写了「镜头 001（3 秒）」这种标题时，镜数和每镜时长以标题为准，不再用总时长除以每个分镜的秒数。没有标题时，才用那两个数字来切。现在逐镜分析：一镜完成会自动开始下一镜。失败的镜头再点「分析剧本」会重跑这一镜。第一次要载入语言模型，需要几分钟。</div>
+    <div class="note">没有镜头标题时，才用总时长和每镜秒数来切。一镜分析完会自动开始下一镜。失败的镜头再点「分析剧本」会重跑。第一次要载入语言模型，需要几分钟。</div>
+    ${result}
     `);
 }
 
@@ -680,8 +719,7 @@ function renderStep4() {
         </div></div>`).join('')}</div>`;
   }
   return card(4, '视频：让画面动起来', `
-    <p class="help">按剧本往下画。同一机位从上一镜的最后一秒接着画，换机位用这一镜的首帧开口。一镜超过约 5 秒时，后一段也接在这一镜自己的最后一秒上。可以随时点底部的「取消」，已做好的不会丢。</p>
-    ${shotEditors((a && a.shots) || [])}
+    <p class="help">按上面那条片往下画。同一机位从上一镜的最后一秒接着画，换机位用这一镜的首帧开口。一镜超过约 5 秒时，后一段也接在这一镜自己的最后一秒上。衔接句写在上面每一镜的格子里。可以随时点底部的「取消」，已做好的不会丢。</p>
     <div class="row">
       <div class="field"><label>清晰度</label><select data-size="1">${opt('832x480', '标准 832×480（较快）', size)}${opt('1024x576', '较高 1024×576（较慢）', size)}</select></div>
       <label class="switch"><input type="checkbox" data-set="fast" data-type="bool" ${s.fast ? 'checked' : ''}> 快速模式（推荐）</label>
@@ -720,10 +758,18 @@ document.addEventListener('click', async ev => {
   if (act === 'close-dock') { S.dock = null; return renderDock(); }
   if (act === 'goto' || act === 'toggle') {
     const n = Number(el.dataset.step);
+    if (n >= 2) {
+      for (let i = 2; i <= 5; i++) S.open[i] = i === n;
+    }
     S.open[n] = act === 'goto' ? true : !S.open[n];
     render();
-    if (act === 'goto') document.querySelector(`.card[data-step="${n}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const target = n === 1 ? document.querySelector('.card[data-step="1"]') : document.querySelector(`.card[data-step="${n}"]`);
+    if (act === 'goto' && target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
+  }
+  if (act === 'beat') {
+    S.beat = S.beat === el.dataset.shot ? '' : el.dataset.shot;
+    return render();
   }
   if (act === 'tab') { S.tab = el.dataset.tab; return render(); }
   if (act === 'ref-del') {
