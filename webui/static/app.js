@@ -178,6 +178,9 @@ async function loadProject(name, keep = false) {
   S.project = v.project;
   localStorage.setItem('afe_project', v.project);
   S.settings = v.settings;
+  const preset = `${S.settings.video_width}x${S.settings.video_height}`;
+  if (preset === '832x480') { S.settings.video_width = 480; S.settings.video_height = 832; }
+  if (preset === '1024x576') { S.settings.video_width = 720; S.settings.video_height = 1280; }
   syncFromSettings();
   const restoredRun = restorePersistedAnalysisRun(v);
   $('#projName').value = S.project;
@@ -721,7 +724,7 @@ function renderStep4() {
   return card(4, '视频：让画面动起来', `
     <p class="help">按上面那条片往下画。同一机位从上一镜的最后一秒接着画，换机位用这一镜的首帧开口。一镜超过约 5 秒时，后一段也接在这一镜自己的最后一秒上。衔接句写在上面每一镜的格子里。可以随时点底部的「取消」，已做好的不会丢。</p>
     <div class="row">
-      <div class="field"><label>清晰度</label><select data-size="1">${opt('832x480', '标准 832×480（较快）', size)}${opt('1024x576', '较高 1024×576（较慢）', size)}</select></div>
+      <div class="field"><label>清晰度</label><select data-size="1">${opt('480x832', '竖屏 480×832（较快）', size)}${opt('720x1280', '竖屏 720×1280（较慢）', size)}</select></div>
       <label class="switch"><input type="checkbox" data-set="fast" data-type="bool" ${s.fast ? 'checked' : ''}> 快速模式（推荐）</label>
       ${runBtn(4)}
     </div>${result}`);

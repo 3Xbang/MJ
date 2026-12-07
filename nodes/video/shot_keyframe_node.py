@@ -67,7 +67,7 @@ def indexed_keyframe_shots(all_shots, max_shots, only_listed, only_shot=""):
 
 KEYFRAME_NEGATIVE = (
     "ugly, deformed, blurry, bad anatomy, extra fingers, extra limbs, duplicate characters, "
-    "text, watermark, logo, subtitles, low quality"
+    "subtitles, captions, titles, watermark, logo, low quality"
 )
 MAX_CHARS_PER_SHOT = 3
 MAX_PROPS_PER_SHOT = 2
@@ -125,7 +125,7 @@ def build_keyframe_prompt(shot: dict, char_names: list[str], render_style: str,
         lines.append(f"Characters in frame: {', '.join(char_names)}. No other people.")
     else:
         lines.append("No people in frame.")
-    lines.append(f"{render_style}. No text, no watermark.")
+    lines.append(f"{render_style}. No captions, no subtitles, no watermark.")
     return " ".join(lines)
 
 

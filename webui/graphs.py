@@ -41,8 +41,8 @@ DEFAULTS = {
     "kf_notes": "",
     # step 4
     "fast": True,
-    "video_width": 832,
-    "video_height": 480,
+    "video_width": 480,
+    "video_height": 832,
     "long_takes": "",
     "shot_links": "",
     "video_redo": "",
@@ -64,6 +64,16 @@ def merged(settings: dict | None) -> dict:
 
 def _n(class_type: str, **inputs) -> dict:
     return {"class_type": class_type, "inputs": inputs}
+
+
+def _frame_size(s: dict) -> tuple[int, int]:
+    """This film is 9:16. The old landscape presets map to the portrait pair."""
+    w, h = int(s["video_width"]), int(s["video_height"])
+    if (w, h) == (832, 480):
+        return 480, 832
+    if (w, h) == (1024, 576):
+        return 720, 1280
+    return w, h
 
 
 def _max_shots(s: dict) -> int:
@@ -93,7 +103,7 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
 
     def scene_images():
         g["4"] = _n("AFE_SceneImageGenerator", scene_report=["2", 2], render_style=style,
-                    scenes_json=["2", 0], width=1024, height=576, steps=20, cfg=1.0,
+                    scenes_json=["2", 0], width=576, height=1024, steps=20, cfg=1.0,
                     seed=int(s["seed"]), approved=True, project_name=project,
                     revision_notes=s.get("scene_notes", ""), redo_scenes=s.get("scene_redo", ""))
         labels["4"] = "只重画这一处场景" if part == "scene" else "绘制场景图（每个场景 3 张）"
@@ -158,7 +168,7 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
         loader()
         g["12"] = _n("AFE_WanShotRenderer", shot_sequence=["1", 0], project_dir=project_path,
                      render_style=style, shots_to_render="all", max_shots=_max_shots(s),
-                     width=int(s["video_width"]), height=int(s["video_height"]),
+                     width=_frame_size(s)[0], height=_frame_size(s)[1],
                      fast_4step=bool(s["fast"]), overwrite=False, seed=int(s["seed"]),
                      long_take_overrides=s["long_takes"], link_prompts=s["shot_links"],
                      anchor_identity=False,

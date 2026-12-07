@@ -274,16 +274,100 @@ def render_shared_facts(shot: dict, include_dialogue: bool = True) -> str:
     return ". ".join(parts)
 
 
+def _shot_blob(shot: dict) -> str:
+    s = normalize_shot(shot)
+    env = s.get("environment") if isinstance(s.get("environment"), dict) else {}
+    parts = [s.get(key, "") for key in (
+        "source_description", "shot_description", "raw_description", "source_text",
+        "location", "shot_type", "camera_angle", "director_notes", "action_start",
+        "action_process", "action_end", "dialogue", "lighting", "color_temperature",
+    )]
+    parts.extend(env.get(key, "") for key in ("description", "location", "lighting"))
+    parts.extend(s.get("character_names") or [])
+    return "\n".join(_text(part) for part in parts if _text(part))
+
+
+def frame_layout(shot: dict) -> str:
+    """Audience frame for this vertical film. Empty when the shot is not this grammar."""
+    text = _shot_blob(shot)
+    if not text:
+        return ""
+    if re.search(r"片名卡|title card", text, re.IGNORECASE):
+        return "title"
+    if re.search(r"分屏|split[- ]screen", text, re.IGNORECASE):
+        if re.search(r"计算器|calculator", text, re.IGNORECASE) and re.search(r"手机|phone", text, re.IGNORECASE):
+            return "split_phone_calc"
+        return "split"
+    if re.search(r"新订单|接单键|new order", text, re.IGNORECASE):
+        return "order_phone"
+    if re.search(r"卷帘门|店门口|门外反打|shutter door", text, re.IGNORECASE):
+        return "door"
+    phone = re.search(r"手机竖屏|手机界面|vertical phone", text, re.IGNORECASE)
+    bangkok = re.search(r"曼谷|露台|Bangkok", text, re.IGNORECASE)
+    establishing = re.search(r"刚天亮|04:50|21:50|这么晚还打过来", text)
+    if phone and establishing:
+        return "phone"
+    if phone or bangkok:
+        return "pip"
+    if re.search(r"店内|收银台|冷柜|货架|账单|6000\s?K|冷白", text, re.IGNORECASE):
+        return "shop"
+    return ""
+
+
+def production_clause(shot: dict) -> str:
+    """Image and video share this frame. 花字 stay out of the picture."""
+    layout = frame_layout(shot)
+    if not layout:
+        return ""
+    text = _shot_blob(shot)
+    if layout == "title":
+        return ("Vertical 9:16 solid black title card. No people, no set, no props, no letters. "
+                "The title is added in post.")
+    bits = [
+        "Vertical 9:16.",
+        "Do not draw captions, subtitles, titles, or 花字.",
+        "If a bill, cardboard, calculator, or paper sign is in the shot, write only the figures this shot names onto that object.",
+        "Only the people named in this shot. One shot, one action.",
+    ]
+    if "小宇" in text:
+        bits.append("小宇 looks tired rather than miserable. The turn is in the action.")
+    if "小舟" in text:
+        bits.append("小舟 says a sum as if it startles her, not as an accusation.")
+    if "胖叔" in text:
+        bits.append("胖叔 stays seated and unforced. Finger taps keep one steady rhythm. No shouting, no glaring.")
+    frames = {
+        "phone": ("The whole frame is one vertical phone screen with a thin bezel. Inside it: the Bangkok terrace at 05:00, "
+                  "cold blue natural light, sea highlights not blown out. The time-zone caption is post, not drawn."),
+        "split": ("One vertical frame, two panels. Left is the shop under 6000K cool white tubes, no vignette. "
+                  "Right is a vertical phone. Bangkok at 05:00 stays inside that phone, cold blue, sea highlights not blown out."),
+        "split_phone_calc": ("One vertical frame, two panels. Left is the phone screen showing the Bangkok terrace at 05:00, cold blue. "
+                             "Right is the shop counter, the calculator, and the handwritten per-order costs, under 6000K cool white tubes, no vignette."),
+        "pip": ("The shop under 6000K cool white tubes fills the frame, no vignette. "
+                "The call sits in a vertical phone picture-in-picture, and that screen is the only warm light. "
+                "Bangkok at 05:00 stays inside the phone."),
+        "order_phone": "Close view of the phone in the shop. 6000K cool white room, no vignette. The screen light hits the chin. Bangkok is not in this frame.",
+        "door": "Shop doorway. 3000K orange street light outside meets the 6000K cool white interior. No vignette.",
+        "shop": "Shop interior. 6000K cool white tubes from above, no vignette. Bangkok is not in this frame.",
+    }
+    bits.append(frames[layout])
+    return " ".join(bits)
+
+
 def build_keyframe_prompt(shot: dict, render_style: str = "") -> str:
+    clause = production_clause(shot)
     return ("Create one cinematic first frame from the exact screenplay facts below. "
             + render_shared_facts(shot) + ". Keep named characters and props only; no other people. "
-            "Do not render dialogue as text or subtitles. " + _text(render_style)).strip()
+            "Do not render dialogue as text or subtitles. "
+            + (clause + " " if clause else "")
+            + _text(render_style)).strip()
 
 
 def build_video_prompt(shot: dict, render_style: str = "", speaking: bool = False) -> str:
+    clause = production_clause(shot)
     text = ("Animate the exact screenplay facts below from start to finish. " + render_shared_facts(shot)
             + (". The character speaks with natural lip, head and facial movement" if speaking else "")
-            + ". " + _text(render_style) + ". Smooth natural motion.")
+            + ". " + (clause + " " if clause else "")
+            + _text(render_style) + ". Smooth natural motion.")
     return text.strip()
 
 
