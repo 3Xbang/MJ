@@ -258,6 +258,8 @@ class AFE_CastRefGenerator:
                             img = user_refs.qwen_variant(fit_to_canvas(mine, width, height, "pad"),
                                                          qwen_prompt, seed_k)
                         else:
+                            if model is None:
+                                model, clip, vae = _load_models()
                             img = _generate_scene_image(
                                 clip=clip, vae=vae, base_model=model, prompt=prompt, seed=seed_k,
                                 width=width, height=height, steps=steps, cfg=1.0,

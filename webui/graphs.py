@@ -5,7 +5,7 @@ Pure Python, no ComfyUI imports, so it can be unit-tested. Steps:
   1 analyze    script -> shots / cast / scenes / props   (LLM, saved to analysis.json)
   2 assets     scene images (3 views each), props images, character reference candidates
   3 keyframes  first frame of every shot (several versions, picks, redo)
-  4 video      Seedance 2.5 image-to-video for every shot
+  4 video      Wan 2.2 image-to-video for every shot
   5 movie      join the clips into the final film
 
 The UI itself is the approval gate (the user presses the step button), so every generating node is
