@@ -23,6 +23,24 @@ def test_lettered_paragraphs_are_places_and_prose_is_not():
     assert places[2]["shots"] == [30]
     assert "出现在" not in places[0]["description"]
     assert "冷白灯管" in places[0]["description"]
+    trailed = SAMPLE + "\n（二）三条硬规则\n光线替人物说话。店里的冷白是压力。\n"
+    doorway = listed_places(trailed)[2]
+    assert doorway["shots"] == [30]
+    assert "街灯橙光" in doorway["description"]
+    assert "人物" not in doorway["description"]
+    wrapped = """
+A 店内（英国）。出现在第 1 镜。冷白灯管。
+货架靠墙。
+B 海边露台（泰国）。出现在第 2 镜。清晨。
+两个地方必须一眼分得开。
+C 店门口。只出现在第 3 镜。街灯橙光。
+（二）光线替人物说话。
+"""
+    places = listed_places(wrapped)
+    assert [item["name"] for item in places] == ["店内（英国）", "海边露台（泰国）", "店门口"]
+    assert places[0]["description"] == "店内（英国）。冷白灯管。"
+    assert "货架" not in places[0]["description"]
+    assert "人物" not in places[2]["description"]
     assert listed_places("他走进房间。A minute later。") == []
     assert listed_places("【场景 A：伦敦超市】\n甲站着。") == []
 

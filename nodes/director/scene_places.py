@@ -17,6 +17,7 @@ _ENTRY_RE = re.compile(
 _RANGE_RE = re.compile(r"第?\s*(\d+)\s*(?:至|到|-|—)\s*第?\s*(\d+)")
 _SINGLE_RE = re.compile(r"第?\s*(\d+)")
 _APPEAR_RE = re.compile(r"(?:只)?出现在(.+?)镜", re.S)
+_HEADING_RE = re.compile(r"^(?:[（(][一二三四五六七八九十0-9]+[）)]|#{1,6}\s|【)")
 
 
 def listed_places(text: str) -> list[dict]:
@@ -28,7 +29,7 @@ def listed_places(text: str) -> list[dict]:
         key = match.group(1).upper()
         if key in seen:
             continue
-        body = match.group(2).strip()
+        body = _opening_paragraph(match.group(2))
         if "出现在" not in body:
             continue
         shots = _shot_numbers(body)
@@ -104,6 +105,27 @@ def scene_records(places: list[dict], shots: list[dict]) -> list[dict]:
             "environment_prompt_en": place["description"],
         })
     return records
+
+
+def _opening_paragraph(body: str) -> str:
+    """The lettered place is its opening paragraph.
+
+    Later lines in the scene box are film rules. They stay in the box for the
+    script read, and they are not copied into this place's empty-set picture.
+    """
+    kept = []
+    for line in str(body or "").splitlines():
+        stripped = line.strip()
+        if _HEADING_RE.match(stripped):
+            break
+        if not stripped:
+            if kept:
+                break
+            continue
+        if kept:
+            break
+        kept.append(stripped)
+    return " ".join(kept).strip()
 
 
 def _place_name(body: str) -> str:

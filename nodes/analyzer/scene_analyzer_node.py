@@ -126,7 +126,7 @@ def validate_empty_scene_prompt(prompt: str, characters=(), forbidden_facts=(), 
         prefix = text[max(0, match.start() - 16):match.start()].lower()
         # "no people" / "without people" is the empty-set instruction, not a person.
         if word in {"people", "person", "human", "humans", "人物"} and re.search(
-                r"(?:no|without|zero|not any|没有|无)\s*$", prefix):
+                r"(?:no|without|zero|not any|没有|无|不要|别|勿|禁止)\s*$", prefix):
             continue
         return f"contains an unverified human fact: {match.group(0)}"
     match = _ENV_HUMAN_ROLE_RE.search(text)
