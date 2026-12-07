@@ -90,7 +90,7 @@ _ENV_THIRD_PERSON_VERBS = {
 
 def validate_empty_scene_prompt(prompt: str, characters=(), forbidden_facts=(), *,
                                 environment_scope=None, environment_people=None,
-                                environment_props=None) -> str:
+                                environment_props=None, place_text: str = "") -> str:
     """Return a reason when an environment response is not provably place-only.
 
     The structured ``subject_scope``/people/props contract is enforced by
@@ -108,6 +108,9 @@ def validate_empty_scene_prompt(prompt: str, characters=(), forbidden_facts=(), 
     if environment_scope is not None and environment_props != []:
         return "place_only environment must contain an explicit empty props array"
     lowered = text.lower()
+    # A place paragraph written in the scene box is the empty set itself.
+    # A fixture named there, such as a shelf, is not a shot action that leaked in.
+    allowed = str(place_text or "").strip().lower()
     for character in characters or ():
         name = str(character or "").strip()
         if name and name.lower() in lowered:
@@ -115,6 +118,8 @@ def validate_empty_scene_prompt(prompt: str, characters=(), forbidden_facts=(), 
     for fact in forbidden_facts or ():
         fact_text = str(fact or "").strip()
         if fact_text and fact_text.lower() in lowered:
+            if allowed and fact_text.lower() in allowed:
+                continue
             return f"contains screenplay fact: {fact_text}"
     for match in _ENV_EXPLICIT_HUMAN_RE.finditer(text):
         word = match.group(0).lower()
@@ -304,6 +309,7 @@ class AFE_SceneAnalyzer:
                     "location": location,
                     "scene_name_en": name_en,
                     "scene_environment_en": env_en,
+                    "scene_box_environment": bool(shot.get("scene_box_environment")),
                     "environment_scope": env_scope,
                     "environment_people": list(env_people) if isinstance(env_people, (list, tuple)) else [env_people],
                     "environment_props": list(env_props) if isinstance(env_props, (list, tuple)) else [env_props],
@@ -333,6 +339,8 @@ class AFE_SceneAnalyzer:
                 info["scene_name_en"] = name_en
             if not info["scene_environment_en"] and env_en:
                 info["scene_environment_en"] = env_en
+                if shot.get("scene_box_environment"):
+                    info["scene_box_environment"] = True
             if not info.get("environment_scope") and env_scope:
                 info["environment_scope"] = env_scope
             if env_people:
@@ -397,6 +405,7 @@ class AFE_SceneAnalyzer:
                 environment_scope=info.get("environment_scope"),
                 environment_people=info.get("environment_people"),
                 environment_props=info.get("environment_props"),
+                place_text=environment_prompt_en if info.get("scene_box_environment") else "",
             )
             if contamination:
                 raise ValueError(

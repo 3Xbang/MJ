@@ -66,7 +66,11 @@ def assign_listed_places(shots: list[dict], places: list[dict]) -> bool:
             "scene_name": place["name"],
             "scene_name_en": place["name"],
             "scene_environment_en": place["description"],
+            "scene_box_environment": True,
             "location": place["name"],
+            "environment_scope": "place_only",
+            "environment_people": [],
+            "environment_props": [],
         }
         if any(shot.get(key) != value for key, value in fields.items()):
             changed = True
@@ -75,6 +79,10 @@ def assign_listed_places(shots: list[dict], places: list[dict]) -> bool:
         if isinstance(environment, dict):
             environment["description"] = place["description"]
             environment["location"] = place["name"]
+            environment["scope"] = "place_only"
+            environment["subject_scope"] = "place_only"
+            environment["people"] = []
+            environment["props"] = []
     return changed
 
 

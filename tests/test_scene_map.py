@@ -331,6 +331,26 @@ def test_fact_validation_requires_contiguous_relation_and_checks_directions():
     )
 
 
+def test_scene_box_place_may_name_a_fixture_the_shot_also_uses():
+    from ai_film_editor_nodes.nodes.analyzer.scene_analyzer_node import AFE_SceneAnalyzer, validate_empty_scene_prompt
+    place = "英国伦敦街角的一家小便利店，冷白灯管，货架靠墙，不打暗角。"
+    assert validate_empty_scene_prompt(place, [], ["货架"]) == "contains screenplay fact: 货架"
+    assert validate_empty_scene_prompt(place, [], ["货架"], place_text=place) == ""
+    leaked = place + " 小宇把手机放在柜台上"
+    assert "小宇把手机放在柜台上" in validate_empty_scene_prompt(
+        leaked, [], ["货架", "小宇把手机放在柜台上"], place_text=place,
+    )
+    result = AFE_SceneAnalyzer.analyze_scenes(AFE_SceneAnalyzer, [{
+        "shot_id": "shot_001", "scene_name": "店内（英国）", "scene_id": "scene_A",
+        "scene_environment_en": place, "scene_box_environment": True,
+        "environment_scope": "place_only", "environment_people": [], "environment_props": [],
+        "character_names": ["小宇"], "props_list": ["货架"],
+        "action": "小宇把手机放在柜台上",
+    }])
+    scenes = json.loads(result["result"][0])
+    assert "货架" in scenes[0]["environment_prompt_en"]
+
+
 def test_stringified_empty_place_only_lists_still_build_the_scene():
     from ai_film_editor_nodes.nodes.analyzer.scene_analyzer_node import AFE_SceneAnalyzer
     result = AFE_SceneAnalyzer.analyze_scenes(AFE_SceneAnalyzer, [{
