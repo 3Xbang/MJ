@@ -27,6 +27,9 @@ from ai_film_editor_nodes.nodes.director.script_analysis_session import (
     AnalysisSessionStore, DEFAULT_BATCH_SIZE, script_signature,
 )
 from ai_film_editor_nodes.nodes.director.customer_board import job_script
+from ai_film_editor_nodes.nodes.director.scene_places import (
+    assign_listed_places, listed_places, scene_records,
+)
 from ai_film_editor_nodes.nodes.director.screenplay_source_units import film_shot_count
 from ai_film_editor_nodes.nodes.director.script_full_parser_node import (
     _build_scene_map, _source_units_with_offsets, _ordered_scene_blocks,
@@ -357,6 +360,33 @@ class Api:
         _validate_analysis_payload(analysis)
         return analysis
 
+    def _places_from_scene_box(self, project_path: str, state: dict, session: dict | None,
+                               store, analysis: dict | None, script: str, settings: dict) -> list | None:
+        """Use the places named in the scene box when that box lists their shots.
+
+        A finished analysis that collapsed every shot into one unnamed place is
+        rewritten in place. Shots the box does not mention stay as they are.
+        """
+        if not analysis or not analysis.get("shots"):
+            return None
+        text = str((settings or {}).get("script_scene") or "").strip()
+        places = listed_places(text) or listed_places(script)
+        if len(places) < 2:
+            return None
+        changed = assign_listed_places(analysis["shots"], places)
+        records = scene_records(places, analysis["shots"])
+        stored = state.get("scenes") or []
+        same = [item.get("scene_name") for item in stored] == [item["scene_name"] for item in records]
+        if changed:
+            write_json(os.path.join(project_path, "analysis.json"), analysis)
+            if session and session.get("parsed_shots"):
+                assign_listed_places(session["parsed_shots"], places)
+                store.save(session)
+        if changed or not same:
+            state["scenes"] = records
+            self.save_state(project_path, state)
+        return records
+
     def _retarget_published_signature(self, project_path: str, old_signature: str, new_signature: str) -> None:
         """Point an already published analysis at a signature that only gained the storyboard."""
         if not old_signature or not new_signature or old_signature == new_signature:
@@ -491,7 +521,8 @@ class Api:
             analysis_current = analysis.get("session_signature") == expected_signature
         current_analysis = analysis if analysis_current else None
         stale_analysis = bool(analysis) and not analysis_current
-        scenes = st.get("scenes", []) if analysis_current else []
+        place_scenes = self._places_from_scene_box(pp, st, session, store, analysis, script, settings) if analysis_current else None
+        scenes = place_scenes if place_scenes is not None else (st.get("scenes", []) if analysis_current else [])
         props = st.get("props", []) if analysis_current else []
         assets = st.get("assets") if analysis_current else None
         if assets:

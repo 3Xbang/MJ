@@ -15,6 +15,7 @@ import os
 import re
 from ai_film_editor_nodes.lib.utils.logger import get_logger
 from ai_film_editor_nodes.nodes.video.shot_prompt_contract import normalize_shot
+from ai_film_editor_nodes.nodes.director.scene_places import assign_listed_places, listed_places
 from ai_film_editor_nodes.nodes.director.screenplay_sections import section_guide, split_sections
 from ai_film_editor_nodes.nodes.director.customer_board import (
     board_for_script, rules_clause, split_customer_board, split_ruled_prompts,
@@ -2363,6 +2364,10 @@ class AFE_ScriptFullParser:
             if customer["rules"]:
                 full_shot["customer_rules"] = customer["rules"]
             full_shots.append(normalize_shot(full_shot, i))
+
+        # A scene box that names each place and the shots it appears in is the
+        # scene list. Header detection may have collapsed those places into one.
+        assign_listed_places(full_shots, listed_places(raw_script))
 
         # 6. Compute deduplicated ordered scenes and props
         seen_scenes: list[str] = []
