@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from ai_film_editor_nodes.nodes.director.screenplay_sections import section_span
+
 # A line-scoped explicit shot heading is a hard source boundary.  The heading
 # stays in the same unit as its body so an action, expression, or dialogue
 # cannot be split between parser batches.
@@ -73,6 +75,13 @@ def _storyboard_units(source: str, markers: list[re.Match]) -> list[dict]:
         )
         if unit:
             units.append(unit)
+    line_end = source.find("\n", markers[-1].start())
+    if line_end < 0:
+        line_end = len(source)
+    trailing = _trimmed_unit(source, line_end, len(source), "context_tail",
+                              is_context=True, is_explicit_shot=False)
+    if trailing:
+        units.append(trailing)
     return units
 
 
@@ -90,6 +99,10 @@ def source_units_with_offsets(source_text: str) -> list[dict]:
     if markers:
         return _explicit_units(source, markers)
     rows = list(STORYBOARD_ROW_RE.finditer(source))
+    camera_span = section_span(source, "拍摄")
+    if camera_span is not None:
+        start, end = camera_span
+        rows = [row for row in rows if start <= row.start() < end]
     if rows:
         return _storyboard_units(source, rows)
 

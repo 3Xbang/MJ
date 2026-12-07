@@ -14,8 +14,13 @@ every artifact on disk is keyed by a signature, so re-running a step only redoes
 """
 from __future__ import annotations
 
+from ai_film_editor_nodes.nodes.director.screenplay_sections import analysis_script
+
 DEFAULTS = {
     "script": "",
+    "script_camera": "",
+    "script_scene": "",
+    "script_props": "",
     "style": "3D cartoon Pixar animation style, vibrant colors, 8k",
     "episode": "迷你剧集 Mini Episode (5-10 min)",
     "duration": 180,
@@ -118,7 +123,7 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
         labels["6"] = "绘制角色参考图"
 
     if stage == 1:
-        inputs = dict(raw_script=s["script"], render_style=style,
+        inputs = dict(raw_script=analysis_script(s), render_style=style,
                       episode_format=s["episode"], target_duration_seconds=int(s["duration"]),
                       seconds_per_shot=int(s["seconds_per_shot"]), lighting_mood="auto (from script)",
                       color_palette="auto (from style)", model_path="LLM/Qwen2.5-7B-Instruct")

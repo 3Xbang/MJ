@@ -15,6 +15,7 @@ import os
 import re
 from ai_film_editor_nodes.lib.utils.logger import get_logger
 from ai_film_editor_nodes.nodes.video.shot_prompt_contract import normalize_shot
+from ai_film_editor_nodes.nodes.director.screenplay_sections import section_guide, split_sections
 from ai_film_editor_nodes.nodes.director.screenplay_source_units import (
     explicit_shot_plan,
     explicit_shot_units,
@@ -1839,6 +1840,9 @@ class AFE_ScriptFullParser:
                 "in this order: " + ", ".join(written) + ". "
                 "Do not split a heading and do not add shots. "
             )
+        guide = section_guide(raw_script)
+        if guide:
+            timing_line += guide
         else:
             timing_line = (
                 f"(total {target_shot_count * seconds_per_shot}s at {seconds_per_shot}s each). "
@@ -1925,6 +1929,9 @@ class AFE_ScriptFullParser:
         for s in scene_map:
             idx = s["scene_index"]
             src = str(s.get("environment_source_text") or s.get("source_text") or "")
+            scene_section = split_sections(src).get("场景", "")
+            if scene_section:
+                src = scene_section
             if not src.strip():
                 raise ValueError(f"场景 {idx}（{s.get('sample_header', '')}）没有可用的原文环境")
             try:

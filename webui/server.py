@@ -26,6 +26,7 @@ from ai_film_editor_nodes.webui import graphs
 from ai_film_editor_nodes.nodes.director.script_analysis_session import (
     AnalysisSessionStore, DEFAULT_BATCH_SIZE, script_signature,
 )
+from ai_film_editor_nodes.nodes.director.screenplay_sections import analysis_script
 from ai_film_editor_nodes.nodes.director.screenplay_source_units import film_shot_count
 from ai_film_editor_nodes.nodes.director.script_full_parser_node import (
     _build_scene_map, _source_units_with_offsets, _ordered_scene_blocks,
@@ -443,13 +444,14 @@ class Api:
                 logger.exception("Unable to republish completed analysis session")
         analysis = read_json(os.path.join(pp, "analysis.json"))
         settings = st.get("settings") or {}
+        script = analysis_script(settings)
         target_count = film_shot_count(
-            settings.get("script", ""),
+            script,
             int(settings.get("duration", 180) or 180),
             int(settings.get("seconds_per_shot", 5) or 5),
         )
         expected_signature = script_signature(
-            settings.get("script", ""), target_count,
+            script, target_count,
             int(settings.get("seconds_per_shot", 5)), settings.get("episode", "")
         )
         # A previous analysis file is retained on purpose, but it must never be
@@ -670,20 +672,21 @@ class Api:
         st = self.state(pp)
         st["settings"] = graphs.merged({**(st.get("settings") or {}), **(body.get("settings") or {})})
         s = st["settings"]
-        if stage == 1 and not str(s.get("script", "")).strip():
-            return web.json_response({"error": "请先在上面粘贴剧本。"}, status=400)
+        script = analysis_script(s)
+        if stage == 1 and not script.strip():
+            return web.json_response({"error": "请先写入剧情、拍摄、场景或道具。"}, status=400)
         batch = None
         session_store = None
         target_count = film_shot_count(
-            s.get("script", ""), s.get("duration", 180), s.get("seconds_per_shot", 5)
+            script, s.get("duration", 180), s.get("seconds_per_shot", 5)
         )
         if stage == 1:
             session_store = self.session_store(pp)
             try:
                 session = session_store.ensure(
-                    script=s["script"], target_shot_count=target_count,
+                    script=script, target_shot_count=target_count,
                     seconds_per_shot=int(s["seconds_per_shot"]),
-                    episode_format=s.get("episode", ""), scene_map=_build_scene_map(s["script"]),
+                    episode_format=s.get("episode", ""), scene_map=_build_scene_map(script),
                 )
             except ValueError as exc:
                 return web.json_response({"error": str(exc)}, status=400)
@@ -808,7 +811,7 @@ class Api:
             current_session = self.session_store(pp).load()
             if current_session:
                 expected_signature = script_signature(
-                    s.get("script", ""), target_count,
+                    script, target_count,
                     int(s.get("seconds_per_shot", 5)), s.get("episode", "")
                 )
                 if current_session.get("script_signature") != expected_signature:

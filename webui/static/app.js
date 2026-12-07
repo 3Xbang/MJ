@@ -22,7 +22,7 @@ const S = {
   sel: { cast: {}, scene: {}, kf: {} },
   redo: { cast: {}, scene: {}, kf: {}, video: {} },
   long: {}, links: {}, notes: {}, castNotes: {}, sceneNotes: {}, genders: {}, skip: new Set(),
-  open: {}, tab: 'shots', beat: '',
+  open: {}, tab: 'shots', beat: '', scriptTab: 'plot',
   run: null, dock: null,
   clientId: 'afe-' + Math.random().toString(36).slice(2),
   ws: null, saveTimer: null,
@@ -557,7 +557,7 @@ function renderBoard() {
   }
   const body = shots.length ? filmReel(shots) : `<div class="empty-board">
       <h2>镜头表</h2>
-      <p>把剧本贴在左边，点「分析剧本」。</p>
+      <p>左边分栏写入剧情、拍摄、场景和道具，再点「分析剧本」。</p>
       <p>分析之后，每一镜按时间排在这里。同一机位写成接上上一镜，换机位写成新机位。人物、首帧、视频和成片从上面的进度打开，不用再翻四层折叠页。</p>
     </div>`;
   return `<section class="board">
@@ -576,16 +576,25 @@ function renderStep1() {
   if (S.view.stale_analysis) {
     result = `<div class="batch-error stale-analysis">${esc(S.view.stale_analysis_message || '旧剧本分析已隐藏，请继续当前剧本的分析。')}</div>` + result;
   }
+  const panes = [
+    ['plot', '剧情', 'script', '每镜发生什么、谁在说话。'],
+    ['camera', '拍摄', 'script_camera', '镜号、时长、景别、机位。分屏、画中画、手机竖屏写在机位上。'],
+    ['scene', '场景', 'script_scene', '只有地点、时间和光线。'],
+    ['props', '道具', 'script_props', '这一场用到的物件。'],
+  ];
+  const tab = S.scriptTab || 'plot';
+  const current = panes.find(p => p[0] === tab) || panes[0];
   return card(1, '剧本', `
-    <p class="help">完整剧本贴在这里。写了「镜头 001（3 秒）」就按标题决定镜数和时长。</p>
-    <textarea data-set="script" placeholder="在这里粘贴剧本…">${esc(s.script)}</textarea>
+    <div class="script-tabs">${panes.map(p => `<button type="button" data-act="script-tab" data-script-tab="${p[0]}" class="${p[0] === current[0] ? 'on' : ''}">${p[1]}</button>`).join('')}</div>
+    <p class="help">${current[3]}</p>
+    ${panes.map(p => `<textarea data-set="${p[2]}" data-script-pane="${p[0]}" placeholder="写${p[1]}…" ${p[0] === current[0] ? '' : 'hidden'}>${esc(s[p[2]] || '')}</textarea>`).join('')}
     <div class="row">
       <div class="field"><label>画风</label><select data-set="style">${(S.opts.styles || []).map(x => opt(x, x, s.style)).join('')}</select></div>
       <div class="field"><label>影片总时长（秒）</label><input type="number" min="30" max="3600" data-set="duration" data-type="int" value="${esc(s.duration)}"></div>
       <div class="field"><label>每个分镜（秒）</label><input type="number" min="5" max="60" data-set="seconds_per_shot" data-type="int" value="${esc(s.seconds_per_shot)}"></div>
       ${runBtn(1)}
     </div>
-    <div class="note">没有镜头标题时，才用总时长和每镜秒数来切。一镜分析完会自动开始下一镜。失败的镜头再点「分析剧本」会重跑。第一次要载入语言模型，需要几分钟。</div>
+    <div class="note">四栏分开认。剧情对上动作和对白，拍摄对上镜号、时长和机位，场景对上地点和光线，道具对上物件。镜号和时长只写在一栏里。没有分镜表时，才用总时长和每镜秒数来切。</div>
     ${result}
     `);
 }
@@ -775,6 +784,7 @@ document.addEventListener('click', async ev => {
     return render();
   }
   if (act === 'tab') { S.tab = el.dataset.tab; return render(); }
+  if (act === 'script-tab') { S.scriptTab = el.dataset.scriptTab; return render(); }
   if (act === 'ref-del') {
     const kind = el.dataset.kind, name = el.dataset.name;
     const r = await api('/afe/api/ref/delete', { project: S.project, kind, name });
