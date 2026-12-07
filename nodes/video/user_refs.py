@@ -28,13 +28,7 @@ def load_user_ref(project_name: str, kind: str, name: str) -> torch.Tensor | Non
 
 
 def qwen_variant(reference: torch.Tensor, prompt: str, seed: int) -> torch.Tensor:
-    """One Qwen Image 2.1 edit pass. `prompt` must refer to the reference as [Image_1]."""
-    from ai_film_editor_nodes.nodes.generation.character_card_9views_node import (
-        _generate_one, _load_models,
-    )
-    from ai_film_editor_nodes.nodes.video._common import call, get_node
-
-    model, clip, vae = _load_models()
-    cached = call(get_node("QwenImage21Cache"), model=model, device="auto", dtype="default")[0]
-    return _generate_one(reference_image=reference, clip=clip, vae=vae, cached_model=cached,
-                         prompt=prompt, negative=QWEN_NEGATIVE, seed=seed)
+    """One Seedream 5.0 Pro edit of an uploaded picture. The prompt may say [Image_1]."""
+    from ai_film_editor_nodes.nodes.video.ark_media import generate_image
+    return generate_image(prompt, width=int(reference.shape[2]), height=int(reference.shape[1]),
+                          references=[reference])

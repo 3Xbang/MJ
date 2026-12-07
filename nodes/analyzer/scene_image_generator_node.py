@@ -115,39 +115,9 @@ def _generate_scene_image(
     width: int, height: int, steps: int, cfg: float,
     negative: str | None = None,
 ) -> torch.Tensor:
-    """Generate one scene image using Krea 2 Turbo (pure text-to-image)."""
-
-    Krea2PW  = _get_node("Krea2PromptWeight")
-    TextEnc  = _get_node("CLIPTextEncode")
-    EmptyLat = _get_node("EmptyLatentImage")
-    KSampler = _get_node("KSampler")
-    VAEDec   = _get_node("VAEDecode")
-
-    # Positive: Krea2PromptWeight → patched model + conditioning
-    patched_model, pos = _call(Krea2PW,
-                               clip=clip, model=base_model,
-                               text=prompt, strength=1.0)
-
-    # Negative: empty (CFG=1.0 means negative has minimal effect)
-    neg = _call(TextEnc, clip=clip, text=negative if negative is not None else NEGATIVE_PROMPT)[0]
-
-    # Empty latent (pure text-to-image, no reference image)
-    latent = _call(EmptyLat, width=width, height=height, batch_size=1)[0]
-
-    # Sample — CFG must be 1.0 for Krea 2
-    sampled = _call(KSampler,
-                    model=patched_model,
-                    positive=pos,
-                    negative=neg,
-                    latent_image=latent,
-                    seed=seed,
-                    steps=steps,
-                    cfg=1.0,          # Krea 2 requires cfg=1.0
-                    sampler_name="euler",
-                    scheduler="simple",
-                    denoise=1.0)[0]
-
-    return _call(VAEDec, samples=sampled, vae=vae)[0]
+    """One Seedream 5.0 Pro picture. clip/vae/base_model are unused."""
+    from ai_film_editor_nodes.nodes.video.ark_media import generate_image
+    return generate_image(prompt, width=width, height=height)
 
 
 # ── Scene report parser ───────────────────────────────────────────────────────
@@ -353,8 +323,6 @@ class AFE_SceneImageGenerator:
                                 + correction
                                 + _VIEW_SUFFIX[view_key], seed_i)
                         else:
-                            if model is None:
-                                model, clip, vae = _load_models()
                             img = _generate_scene_image(
                                 clip=clip, vae=vae, base_model=model,
                                 prompt=prompts[view_key],

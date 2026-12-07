@@ -166,17 +166,11 @@ def pick_scene_image(views: list, shot: dict, scene_order: list[str], view_picks
 
 def _generate_frame(model_cached, clip, vae, images: dict, prompt: str, negative: str,
                     seed: int, resolution: int) -> torch.Tensor:
-    enc = call(get_node("TextEncodeQwenImage21"),
-               clip=clip, prompt=prompt, negative_prompt=negative, vae=vae,
-               resolution=resolution, images=images)
-    pos, neg, latent = enc[0], enc[1], enc[2]
-    guider = call(get_node("CFGGuider"), model=model_cached, positive=pos, negative=neg, cfg=1.0)[0]
-    noise = call(get_node("RandomNoise"), noise_seed=seed)[0]
-    sampler = call(get_node("KSamplerSelect"), sampler_name="euler")[0]
-    out = call(get_node("SamplerCustomAdvanced"),
-               noise=noise, guider=guider, sampler=sampler,
-               sigmas=QWEN_TURBO_SIGMAS.clone(), latent_image=latent)
-    return call(get_node("VAEDecode"), samples=out[0], vae=vae)[0]
+    """One Seedream 5.0 Pro keyframe. Scene, cast and props are reference images."""
+    from ai_film_editor_nodes.nodes.video.ark_media import generate_image
+    refs = [images[name] for name in sorted(images, key=lambda n: int(str(n).split("_")[-1]))]
+    return generate_image(prompt, width=max(int(resolution), 1) * 16 // 9, height=int(resolution),
+                          references=refs)
 
 
 class AFE_ShotKeyframeGenerator:
@@ -353,9 +347,6 @@ class AFE_ShotKeyframeGenerator:
                 if os.path.exists(path) and not overwrite:
                     img = load_png(path); reused += 1
                 else:
-                    if model is None:
-                        model, clip, vae = _load_models()
-                        cached = call(get_node("QwenImage21Cache"), model=model, device="auto", dtype="default")[0]
                     logger.info("[AFE_ShotKeyframeGenerator] %d/%d %s v%d chars=%s scene_view=%s",
                                 n, len(indexed), sid, k, in_shot, VIEW_LABEL[vidx])
                     try:

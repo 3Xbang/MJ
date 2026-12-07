@@ -116,26 +116,10 @@ def frames_for(duration_seconds: float, fps: int = FPS) -> int:
 
 
 def _load_wan(use_lora: bool):
-    key = ("wan22", use_lora)
-    if key in _CACHE:
-        return _CACHE[key]
-    logger.info("[AFE_WanShotRenderer] Loading Wan 2.2 models (first run takes a few minutes)...")
-    UNET, LoraL, Shift = get_node("UNETLoader"), get_node("LoraLoaderModelOnly"), get_node("ModelSamplingSD3")
-
-    def build(unet_name, lora_name):
-        m = call(UNET, unet_name=unet_name, weight_dtype="default")[0]
-        if use_lora:
-            m = call(LoraL, model=m, lora_name=lora_name, strength_model=1.0)[0]
-        return call(Shift, model=m, shift=5.0)[0]
-
-    high = build(_UNET_HIGH, _LORA_HIGH)
-    low = build(_UNET_LOW, _LORA_LOW)
-    clip = call(get_node("CLIPLoader"), clip_name=_CLIP, type="wan", device="default")[0]
-    vae = call(get_node("VAELoader"), vae_name=_VAE)[0]
-    neg = call(get_node("CLIPTextEncode"), clip=clip, text=WAN_NEGATIVE)[0]
-    _CACHE[key] = (high, low, clip, vae, neg)
-    logger.info("[AFE_WanShotRenderer] Wan 2.2 models loaded")
-    return _CACHE[key]
+    """Kept as the renderer's setup hook. Seedance needs an API key, not local weights."""
+    from ai_film_editor_nodes.nodes.video.ark_media import require_api_key
+    require_api_key()
+    return object()
 
 
 MAX_SEG_FRAMES = 81          # Wan 2.2 14B: one segment is at most ~5 s at 16 fps
@@ -187,19 +171,9 @@ def parse_duration_overrides(text: str) -> dict[str, float]:
 
 def render_shot(models, keyframe, prompt, width, height, duration_seconds, seed, use_lora,
                 anchor_identity=False):
-    """One shot of any length: chains 5-second Wan segments through their last frames."""
-    segs, target = plan_segments(duration_seconds)
-    parts = []
-    start = keyframe
-    for k, length in enumerate(segs):
-        check_interrupt()
-        seg_prompt = prompt if k == 0 else prompt + CONTINUE_SUFFIX
-        logger.info("[AFE_WanShotRenderer]   segment %d/%d (%d frames)", k + 1, len(segs), length)
-        seg = render_clip(models, start, seg_prompt, width, height, length, seed + k * 13, use_lora,
-                          ref_pad_image=keyframe if (anchor_identity and k > 0) else None)
-        parts.append(seg if k == 0 else seg[1:])
-        start = seg[-1:]
-    return torch.cat(parts, dim=0)[:target]
+    """One Seedance 2.5 clip for the whole shot. Returns mp4 bytes."""
+    from ai_film_editor_nodes.nodes.video.ark_media import generate_video
+    return generate_video(keyframe, prompt, duration_seconds, width)
 
 
 def render_clip(models, keyframe, prompt, width, height, length, seed, use_lora, ref_pad_image=None):
@@ -327,7 +301,7 @@ class AFE_WanShotRenderer:
         models = None
         joined = [s for s in shots if s.get("continues_previous")]
         chain = "，".join(f"{s['continuity_from']}→{s.get('shot_id')}" for s in joined) or "无"
-        lines = ["🎬 Wan 2.2 渲染", f"收尾相连 {len(joined)} 处：{chain}"]
+        lines = ["🎬 Seedance 2.5 渲染", f"收尾相连 {len(joined)} 处：{chain}"]
         bar = make_progress(len(todo))
         done = skipped = failed = redone = 0
         t_total = 0.0
@@ -353,7 +327,7 @@ class AFE_WanShotRenderer:
                 if bar: bar.update(1)
                 continue
             duration = float(shot.get("duration_seconds") or 5.0)
-            n_segs = len(plan_segments(duration)[0])
+            n_segs = 1
             opening_mode = "keyframe"
             opening_path = kf_path
             if shot.get("continues_previous"):
@@ -400,10 +374,17 @@ class AFE_WanShotRenderer:
             try:
                 if models is None:
                     models = _load_wan(fast_4step)
-                frames = render_shot(models, load_png(opening_path), prompt, width, height, duration,
-                                     seed_eff, fast_4step, anchor_identity)
-                write_mp4(frames, out_path, FPS)
-                save_png(frames[-1:], _tail_path(clip_dir, sid))
+                produced = render_shot(models, load_png(opening_path), prompt, width, height, duration,
+                                       seed_eff, fast_4step, anchor_identity)
+                tail_path = _tail_path(clip_dir, sid)
+                if isinstance(produced, (bytes, bytearray)):
+                    with open(out_path, "wb") as handle:
+                        handle.write(produced)
+                    if not extract_last_frame(out_path, tail_path):
+                        raise RuntimeError(f"{sid} 视频已生成，但读不出最后一帧，无法接下一镜")
+                else:
+                    write_mp4(produced, out_path, FPS)
+                    save_png(produced[-1:], tail_path)
                 with open(meta_path, "w", encoding="utf-8") as f:
                     json.dump({"sig": sig, "contract_sig": contract_sig, "keyframe_sig": kf_hash,
                                "prompt_sig": md5(prompt), "prompt": prompt, "render_style": render_style,

@@ -44,10 +44,11 @@ cd /workspace/runpod-slim/ComfyUI/custom_nodes && { [ -d ai_film_editor_nodes/.g
 
 | 步骤 | 模型 |
 |------|------|
-| ① 剧本解析 | Qwen2.5-7B-Instruct |
-| ② 素材 | Krea 2 Turbo |
-| ③ 首帧 | Qwen Image 2.1 |
-| ④ 视频 | Wan 2.2 I2V 14B + 4 步 LoRA + umT5 + VAE |
+| ① 剧本解析 | Qwen2.5-7B-Instruct（本机） |
+| ② 素材、③ 首帧 | Seedream 5.0 Pro（火山方舟 `doubao-seedream-5-0-pro-260628`） |
+| ④ 视频 | Seedance 2.5（火山方舟 `doubao-seedance-2-5-260628`） |
+
+图片和视频需要环境变量 `ARK_API_KEY`。在 Pod 上执行 `export ARK_API_KEY=你的密钥`，并写入 `~/.bashrc`。密钥不要写进项目文件。Seedance 单条 4–30 秒；剧本短于 4 秒时先生成 4 秒，再裁回剧本时长。成片仍是无声。
 
 **不在默认部署内（后期再加）：** 口型、超分、人脸修复、配音专用模型。
 

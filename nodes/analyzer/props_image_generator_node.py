@@ -52,23 +52,9 @@ def _load_models():
 
 
 def _generate_prop_image(clip, vae, base_model, prop_prompt, seed, size, steps):
-    """Generate one white-background prop image using Krea 2."""
-    Krea2PW  = _get_node("Krea2PromptWeight")
-    TextEnc  = _get_node("CLIPTextEncode")
-    EmptyLat = _get_node("EmptyLatentImage")
-    KSampler = _get_node("KSampler")
-    VAEDec   = _get_node("VAEDecode")
-
-    patched_model, pos = _call(Krea2PW,
-                               clip=clip, model=base_model,
-                               text=prop_prompt, strength=1.0)
-    neg    = _call(TextEnc, clip=clip, text="people, humans, text, watermark, background, environment, shadow")[0]
-    latent = _call(EmptyLat, width=size, height=size, batch_size=1)[0]
-    sampled = _call(KSampler,
-                    model=patched_model, positive=pos, negative=neg,
-                    latent_image=latent, seed=seed, steps=steps,
-                    cfg=1.0, sampler_name="euler", scheduler="simple", denoise=1.0)[0]
-    return _call(VAEDec, samples=sampled, vae=vae)[0]
+    """One Seedream 5.0 Pro white-background prop. Local weights are unused."""
+    from ai_film_editor_nodes.nodes.video.ark_media import generate_image
+    return generate_image(prop_prompt, width=size, height=size)
 
 
 def _parse_props_report(report: str) -> list[dict]:
@@ -212,8 +198,6 @@ class AFE_PropsImageGenerator:
                     if mine is not None:                      # the user's own picture: use it as is
                         img = fit_to_canvas(mine, size, size, "pad")
                     else:
-                        if model is None:
-                            model, clip, vae = _load_models()
                         img = _generate_prop_image(
                             clip=clip, vae=vae, base_model=model,
                             prop_prompt=prompt,
