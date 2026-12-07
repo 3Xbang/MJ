@@ -12,6 +12,14 @@ EXPLICIT_SHOT_HEADER_RE = re.compile(
     r"(?:[ \t]*(?:[（(][^)）\n]{0,40}[)）]|[-—:：][^\n]{0,80}))?[ \t]*$",
     re.IGNORECASE | re.MULTILINE,
 )
+# A storyboard row is one shot: the line starts with the shot number and the
+# next field is its duration. Overview prose and a later teleprompter line
+# such as "01：（无）" do not match.
+STORYBOARD_ROW_RE = re.compile(
+    r"^[ \t]*\|?[ \t]*(?P<number>\d{1,3})[ \t]*\|?[ \t]+"
+    r"(?P<duration>\d+(?:\.\d+)?)\s*(?:s|秒)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 def _trimmed_unit(source: str, start: int, end: int, unit_id: str, **metadata) -> dict:
@@ -47,6 +55,27 @@ def _explicit_units(source: str, markers: list[re.Match]) -> list[dict]:
     return units
 
 
+def _storyboard_units(source: str, markers: list[re.Match]) -> list[dict]:
+    """One table row is one shot. Later sections stay outside the last row."""
+    units: list[dict] = []
+    preamble = _trimmed_unit(source, 0, markers[0].start(), "context_001",
+                              is_context=True, is_explicit_shot=False)
+    if preamble:
+        units.append(preamble)
+    for index, marker in enumerate(markers):
+        line_end = source.find("\n", marker.start())
+        if line_end < 0:
+            line_end = len(source)
+        unit = _trimmed_unit(
+            source, marker.start(), line_end, f"unit_{index + 1:03d}",
+            is_context=False, is_explicit_shot=True,
+            shot_number=int(marker.group("number")),
+        )
+        if unit:
+            units.append(unit)
+    return units
+
+
 def source_units_with_offsets(source_text: str) -> list[dict]:
     """Return ordered, non-overlapping source units with stable offsets.
 
@@ -60,6 +89,9 @@ def source_units_with_offsets(source_text: str) -> list[dict]:
     markers = list(EXPLICIT_SHOT_HEADER_RE.finditer(source))
     if markers:
         return _explicit_units(source, markers)
+    rows = list(STORYBOARD_ROW_RE.finditer(source))
+    if rows:
+        return _storyboard_units(source, rows)
 
     boundary = re.compile(
         r"\r?\n+|(?<=[。！？!?])\s+|(?<=[。！？!?])(?=[\u4e00-\u9fff])|(?<=[.!?])\s+"
@@ -141,11 +173,20 @@ _HEADING_DURATION_RE = re.compile(
 )
 
 
+_ROW_DURATION_RE = re.compile(
+    r"^[ \t|]*\d{1,3}[ \t|]+(\d+(?:\.\d+)?)\s*(?:s|秒)\b",
+    re.IGNORECASE,
+)
+
+
 def heading_duration_seconds(text: str):
-    """Read the duration written on a shot heading, such as ``镜头 001（3 秒）``."""
+    """Read a heading duration or the duration column of a storyboard row."""
     first = str(text or "").splitlines()[0] if text else ""
     match = _HEADING_DURATION_RE.search(first)
-    return float(match.group(1)) if match else None
+    if match:
+        return float(match.group(1))
+    row = _ROW_DURATION_RE.match(first)
+    return float(row.group(1)) if row else None
 
 
 def explicit_shot_plan(source_text: str) -> list[dict]:

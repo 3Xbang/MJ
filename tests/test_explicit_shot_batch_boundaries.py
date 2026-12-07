@@ -28,6 +28,33 @@ def test_supplied_36_shot_script_keeps_each_heading_and_body_together():
     assert "右手拇指捏住第一颗佛珠" not in units[1]["text"]
 
 
+def test_storyboard_rows_are_the_shots_and_the_preamble_is_not():
+    script = (
+        "三岩两语｜第一集\n"
+        "镜数仍是 2，总时长仍是 8 秒。\n"
+        "场景设计：两个场景。\n\n"
+        "镜号 | 时长 | 景别 | 机位 | 画面内容 | 台词 | 音效／花字\n"
+        "01 | 3s | 特写 | 俯拍固定 | 一张手写账单。 | （无） | 花字“打烊”\n"
+        "02 | 5s | 近景 | 平视固定 | 他抬头。 | 甲：走。 | （无）\n\n"
+        "附：台词连读稿\n"
+        "01：（无）\n"
+        "02 甲：走。\n"
+    )
+    from ai_film_editor_nodes.nodes.director.screenplay_source_units import (
+        explicit_shot_plan, film_shot_count, source_units_with_offsets,
+    )
+    units = [unit for unit in source_units_with_offsets(script) if unit.get("is_explicit_shot")]
+    assert [unit["shot_number"] for unit in units] == [1, 2]
+    assert "一张手写账单" in units[0]["text"]
+    assert "他抬头" not in units[0]["text"]
+    assert "台词连读稿" not in units[1]["text"]
+    plan = explicit_shot_plan(script)
+    assert [item["duration_seconds"] for item in plan] == [3.0, 5.0]
+    assert film_shot_count(script, 180, 15) == 2
+    context = [unit for unit in source_units_with_offsets(script) if unit.get("is_context")]
+    assert context and "场景设计" in context[0]["text"]
+
+
 def test_explicit_shot_batches_follow_heading_order_not_sentence_ratios():
     script = (
         "### 场景A：厨房\n环境元数据。\n\n"
