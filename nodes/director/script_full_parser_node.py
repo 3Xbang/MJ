@@ -16,6 +16,9 @@ import re
 from ai_film_editor_nodes.lib.utils.logger import get_logger
 from ai_film_editor_nodes.nodes.video.shot_prompt_contract import normalize_shot
 from ai_film_editor_nodes.nodes.director.screenplay_sections import section_guide, split_sections
+from ai_film_editor_nodes.nodes.director.customer_board import (
+    board_for_script, rules_clause, split_customer_board,
+)
 from ai_film_editor_nodes.nodes.director.screenplay_source_units import (
     explicit_shot_plan,
     explicit_shot_units,
@@ -175,6 +178,8 @@ Rules:
 - subject_scope MUST be exactly "place_only".
 - people and props MUST both be empty arrays. If the source does not prove a place-only
   description, return "subject_scope":"rejected" instead of guessing.
+- If the user message includes customer production rules about the place, follow those rules.
+  Still describe only the place.
 
 Return ONLY JSON, no markdown:
 {"scene_name_en": "<place name>", "environment_prompt_en": "<visual description of the empty set>", "subject_scope": "place_only", "people": [], "props": []}
@@ -458,6 +463,7 @@ def _scene_map_to_prompt_text(scene_map: list[dict]) -> str:
 
 # ── Phase 1 system prompt ─────────────────────────────────────────────────────
 PHASE1_SYSTEM = """You are a professional film storyboard artist. Break the screenplay into individual shots for video production.
+If the user message includes customer production rules, follow those rules where they conflict with the defaults below. Keep any shot boundaries the user message says are already fixed.
 Return ONLY the JSON object, no explanation, no markdown.
 
 IMPORTANT: Each shot = ONE specific 5-second moment. Break scenes into small shots:
@@ -535,6 +541,7 @@ Rules:
 
 # ── Phase 2 system prompt ─────────────────────────────────────────────────────
 PHASE2_SYSTEM = """You are a professional cinematographer. Given a shot description and context, generate detailed cinematic directions.
+If the user message includes customer production rules, follow those rules where they conflict with the defaults below. When it asks for generation_prompts, copy every sentence the rules say to copy.
 
 CRITICAL RULE: The "Description" field in the user message contains the ACTUAL scene content
 (location, set pieces, props, action) taken directly from the real screenplay. You MUST extract
@@ -1730,6 +1737,11 @@ class AFE_ScriptFullParser:
                 "batch_start_shot": ("INT", {"default": 1, "min": 1, "max": 100000}),
                 "batch_end_shot": ("INT", {"default": 0, "min": 0, "max": 100000}),
                 "batch_context_json": ("STRING", {"default": "", "multiline": True}),
+                "customer_board": ("STRING", {
+                    "default": "",
+                    "multiline": True,
+                    "tooltip": "客户写好的分镜。有分镜段就按这些段生成；其中的规则，分析时照做。空着就由系统写分镜。",
+                }),
             },
         }
 
@@ -1752,8 +1764,11 @@ class AFE_ScriptFullParser:
                      model_path: str = "LLM/Qwen2.5-7B-Instruct",
                      batch_start_shot: int = 1,
                      batch_end_shot: int = 0,
-                     batch_context_json: str = ""):
+                     batch_context_json: str = "",
+                     customer_board: str = ""):
 
+        customer = split_customer_board(customer_board)
+        raw_script = board_for_script(raw_script, customer_board)
         if not raw_script.strip():
             raise ValueError("raw_script 不能为空")
 
@@ -1858,6 +1873,9 @@ class AFE_ScriptFullParser:
             f"Screenplay source for this batch:\n"
             f"{raw_script if not batch_mode else _ordered_prompt_source_text(scene_map)}"
         )
+        clause = rules_clause(customer["rules"], boundaries_fixed=bool(explicit_plan))
+        if clause:
+            phase1_user += "\n\n" + clause
         phase1_raw = self._call_llm(
             PHASE1_SYSTEM,
             phase1_user,
@@ -1935,9 +1953,12 @@ class AFE_ScriptFullParser:
             if not src.strip():
                 raise ValueError(f"场景 {idx}（{s.get('sample_header', '')}）没有可用的原文环境")
             try:
+                env_user = f"Scene header: {s['sample_header']}\n\nScene screenplay text:\n{src}"
+                if clause:
+                    env_user += "\n\n" + clause
                 env_raw = self._call_llm(
                     SCENE_ENV_SYSTEM,
-                    f"Scene header: {s['sample_header']}\n\nScene screenplay text:\n{src}",
+                    env_user,
                     model_path, max_new_tokens=400,
                 )
                 env_data = self._parse_llm_json(env_raw)
@@ -2120,9 +2141,30 @@ class AFE_ScriptFullParser:
                 f"Requested structured facts: expression={shot.get('facial_expression','')}; micro_expression={shot.get('micro_expression','')}; gaze={shot.get('gaze','')}; body_language={shot.get('body_language','')}; action_start={shot.get('action_start','')}; action_process={shot.get('action_process','')}; action_end={shot.get('action_end','')}; prop_interactions={shot.get('prop_interactions','')}\n"
                 f"Render Style: {style_full}\nShot duration: {shot.get('duration_seconds', seconds_per_shot)}s"
             )
+            shot_number = int(str(shot_id).rsplit("_", 1)[-1])
+            board_shot = customer["shots"][shot_number - 1] if 0 < shot_number <= len(customer["shots"]) else None
+            customer_prompts = list(board_shot["prompts"]) if board_shot else []
+            if clause or customer_prompts:
+                if clause:
+                    p2_user += "\n\n" + clause
+                if customer_prompts:
+                    numbered = "\n".join(f"[{n}] {prompt}" for n, prompt in enumerate(customer_prompts, start=1))
+                    p2_user += (
+                        f"\n\nThe customer already wrote {len(customer_prompts)} segment text(s) for this shot. "
+                        "Apply the customer rules to these segments. "
+                        f'Return "generation_prompts" as a JSON array of exactly {len(customer_prompts)} strings, '
+                        "one per segment, in order. Each string is the generation prompt the rules require. "
+                        "Copy any sentence the rules say to copy.\n"
+                        + numbered
+                    )
+                else:
+                    p2_user += (
+                        '\n\nReturn "generation_prompt" as the one generation prompt these rules require for this shot.'
+                    )
 
             try:
-                p2_raw = self._call_llm(PHASE2_SYSTEM, p2_user, model_path, max_new_tokens=768)
+                p2_budget = 2048 if clause or customer_prompts else 768
+                p2_raw = self._call_llm(PHASE2_SYSTEM, p2_user, model_path, max_new_tokens=p2_budget)
                 p2_data = self._parse_llm_json(p2_raw)
                 if not isinstance(p2_data, dict) or not p2_data:
                     raise ValueError("Phase 2 返回为空或不是 JSON 对象")
@@ -2132,6 +2174,19 @@ class AFE_ScriptFullParser:
                     f"分镜 {shot_id} 的 Phase 2 深度解析失败：{exc}。"
                     "已阻止保存不完整分析，请重试剧本分析。"
                 ) from exc
+
+            written = p2_data.pop("generation_prompts", None)
+            if not written:
+                written = p2_data.pop("generation_prompt", None)
+            else:
+                p2_data.pop("generation_prompt", None)
+            if isinstance(written, str):
+                written = [written]
+            generation_prompts = [str(item).strip() for item in written or [] if str(item).strip()]
+            if customer_prompts and len(generation_prompts) != len(customer_prompts):
+                generation_prompts = list(customer_prompts)
+            elif not customer_prompts and len(generation_prompts) != 1:
+                generation_prompts = []
 
             # Phase 2 is also untrusted. Keep only values whose words are
             # supported by this exact source fragment. This prevents a missing
@@ -2290,6 +2345,13 @@ class AFE_ScriptFullParser:
                 "direction_provenance": direction_provenance,
                 "color_temperature":   color_temperature,
             }
+            if customer_prompts:
+                full_shot["customer_prompts"] = customer_prompts
+                full_shot["customer_segment_seconds"] = list(board_shot["seconds"])
+            if generation_prompts:
+                full_shot["generation_prompts"] = generation_prompts
+            if customer["rules"]:
+                full_shot["customer_rules"] = customer["rules"]
             full_shots.append(normalize_shot(full_shot, i))
 
         # 6. Compute deduplicated ordered scenes and props

@@ -26,7 +26,7 @@ from ai_film_editor_nodes.webui import graphs
 from ai_film_editor_nodes.nodes.director.script_analysis_session import (
     AnalysisSessionStore, DEFAULT_BATCH_SIZE, script_signature,
 )
-from ai_film_editor_nodes.nodes.director.screenplay_sections import analysis_script
+from ai_film_editor_nodes.nodes.director.customer_board import job_script
 from ai_film_editor_nodes.nodes.director.screenplay_source_units import film_shot_count
 from ai_film_editor_nodes.nodes.director.script_full_parser_node import (
     _build_scene_map, _source_units_with_offsets, _ordered_scene_blocks,
@@ -444,7 +444,7 @@ class Api:
                 logger.exception("Unable to republish completed analysis session")
         analysis = read_json(os.path.join(pp, "analysis.json"))
         settings = st.get("settings") or {}
-        script = analysis_script(settings)
+        script = job_script(settings)
         target_count = film_shot_count(
             script,
             int(settings.get("duration", 180) or 180),
@@ -452,7 +452,8 @@ class Api:
         )
         expected_signature = script_signature(
             script, target_count,
-            int(settings.get("seconds_per_shot", 5)), settings.get("episode", "")
+            int(settings.get("seconds_per_shot", 5)), settings.get("episode", ""),
+            customer_board=settings.get("script_board") or "",
         )
         # A previous analysis file is retained on purpose, but it must never be
         # presented as the current script while a resumable session is partial
@@ -672,9 +673,10 @@ class Api:
         st = self.state(pp)
         st["settings"] = graphs.merged({**(st.get("settings") or {}), **(body.get("settings") or {})})
         s = st["settings"]
-        script = analysis_script(s)
+        script = job_script(s)
+        board = s.get("script_board") or ""
         if stage == 1 and not script.strip():
-            return web.json_response({"error": "请先写入剧情、拍摄、场景或道具。"}, status=400)
+            return web.json_response({"error": "请先写入剧情、拍摄、场景或道具。客户写好的分镜贴在「分镜」里。"}, status=400)
         batch = None
         session_store = None
         target_count = film_shot_count(
@@ -812,7 +814,8 @@ class Api:
             if current_session:
                 expected_signature = script_signature(
                     script, target_count,
-                    int(s.get("seconds_per_shot", 5)), s.get("episode", "")
+                    int(s.get("seconds_per_shot", 5)), s.get("episode", ""),
+                    customer_board=board,
                 )
                 if current_session.get("script_signature") != expected_signature:
                     return web.json_response({"error": "剧本已改变，请先完成当前剧本的分批分析。"}, status=400)

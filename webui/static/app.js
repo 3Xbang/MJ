@@ -557,7 +557,7 @@ function renderBoard() {
   }
   const body = shots.length ? filmReel(shots) : `<div class="empty-board">
       <h2>镜头表</h2>
-      <p>左边分栏写入剧情、拍摄、场景和道具，再点「分析剧本」。</p>
+      <p>左边分栏写入剧情、拍摄、场景和道具。客户有分镜就贴在「分镜」里，按客户的分镜来。</p>
       <p>分析之后，每一镜按时间排在这里。同一机位写成接上上一镜，换机位写成新机位。人物、首帧、视频和成片从上面的进度打开，不用再翻四层折叠页。</p>
     </div>`;
   return `<section class="board">
@@ -581,6 +581,7 @@ function renderStep1() {
     ['camera', '拍摄', 'script_camera', '镜号、时长、景别、机位。分屏、画中画、手机竖屏写在机位上。'],
     ['scene', '场景', 'script_scene', '只有地点、时间和光线。'],
     ['props', '道具', 'script_props', '这一场用到的物件。'],
+    ['board', '分镜', 'script_board', '客户写好的分镜贴在这里。里面的规则，分析时照做。空着就由系统写分镜。'],
   ];
   const tab = S.scriptTab || 'plot';
   const current = panes.find(p => p[0] === tab) || panes[0];
@@ -594,7 +595,7 @@ function renderStep1() {
       <div class="field"><label>每个分镜（秒）</label><input type="number" min="5" max="60" data-set="seconds_per_shot" data-type="int" value="${esc(s.seconds_per_shot)}"></div>
       ${runBtn(1)}
     </div>
-    <div class="note">四栏分开认。剧情对上动作和对白，拍摄对上镜号、时长和机位，场景对上地点和光线，道具对上物件。镜号和时长只写在一栏里。没有分镜表时，才用总时长和每镜秒数来切。</div>
+    <div class="note">剧情、拍摄、场景、道具分开认。镜号和时长只写在一栏里。没有分镜表时，才用总时长和每镜秒数来切。「分镜」里如果已经有分段，就按那些段生成；写在里面的规则，分析时照做。这一栏空着，就由系统写分镜。</div>
     ${result}
     `);
 }

@@ -41,7 +41,7 @@ from ai_film_editor_nodes.nodes.video._common import (
 logger = logging.getLogger("AFE_ShotKeyframeGenerator")
 
 from ai_film_editor_nodes.nodes.video.shot_prompt_contract import (
-    build_keyframe_prompt as render_contract_keyframe, normalize_shot,
+    build_keyframe_prompt as render_contract_keyframe, normalize_shot, supplied_prompts,
 )
 
 def indexed_keyframe_shots(all_shots, max_shots, only_listed, only_shot=""):
@@ -111,6 +111,10 @@ def build_keyframe_prompt(shot: dict, char_names: list[str], render_style: str,
             f"details, and show it in the frame where the action uses it."
         )
     lines.append("Create ONE new cinematic film frame inside this location.")
+    supplied = supplied_prompts(shot)
+    if supplied:
+        lines.append(supplied[0])
+        return " ".join(lines)
 
     framing = " ".join(x for x in [
         str(shot.get("shot_type") or "").replace("_", " "),

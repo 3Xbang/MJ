@@ -314,6 +314,19 @@ def frame_layout(shot: dict) -> str:
     return ""
 
 
+def supplied_prompts(shot: dict) -> list[str]:
+    """Prompts the customer, or the model applying the customer's rules, already wrote."""
+    for key in ("generation_prompts", "customer_prompts"):
+        raw = (shot or {}).get(key)
+        if isinstance(raw, str) and raw.strip():
+            return [raw.strip()]
+        if isinstance(raw, list):
+            prompts = [str(item).strip() for item in raw if str(item).strip()]
+            if prompts:
+                return prompts
+    return []
+
+
 def production_clause(shot: dict) -> str:
     """Shared frame mode for stills and clips. Shot facts stay in the screenplay fields."""
     bits = [
@@ -329,6 +342,9 @@ def production_clause(shot: dict) -> str:
 
 
 def build_keyframe_prompt(shot: dict, render_style: str = "") -> str:
+    supplied = supplied_prompts(shot)
+    if supplied:
+        return supplied[0]
     clause = production_clause(shot)
     return ("Create one cinematic first frame from the exact screenplay facts below. "
             + render_shared_facts(shot) + ". Keep named characters and props only; no other people. "
@@ -338,6 +354,9 @@ def build_keyframe_prompt(shot: dict, render_style: str = "") -> str:
 
 
 def build_video_prompt(shot: dict, render_style: str = "", speaking: bool = False) -> str:
+    supplied = supplied_prompts(shot)
+    if supplied:
+        return "\n\n".join(supplied)
     clause = production_clause(shot)
     text = ("Animate the exact screenplay facts below from start to finish. " + render_shared_facts(shot)
             + (". The character speaks with natural lip, head and facial movement" if speaking else "")

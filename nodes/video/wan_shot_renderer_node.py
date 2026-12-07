@@ -39,7 +39,7 @@ logger = logging.getLogger("AFE_WanShotRenderer")
 
 from ai_film_editor_nodes.nodes.video.shot_prompt_contract import (
     CAMERA_MOTIONS, build_video_prompt as render_contract_video, normalize_shot,
-    render_shared_facts,
+    render_shared_facts, supplied_prompts,
 )
 
 # File names are split so ComfyUI-Manager's static scanner does not flag them as "missing models".
@@ -185,9 +185,40 @@ def parse_duration_overrides(text: str) -> dict[str, float]:
     return out
 
 
+def _render_customer_segments(models, keyframe, prompts, seconds, width, height,
+                             duration_seconds, seed, use_lora, anchor_identity):
+    """One customer segment is one piece. A piece longer than Wan's limit chains on itself."""
+    parts = []
+    start = keyframe
+    for index, text in enumerate(prompts):
+        if index < len(seconds) and isinstance(seconds[index], (int, float)) and seconds[index] > 0:
+            piece_seconds = float(seconds[index])
+        else:
+            piece_seconds = float(duration_seconds) / max(1, len(prompts))
+        segs, _target = plan_segments(piece_seconds)
+        for inner, length in enumerate(segs):
+            check_interrupt()
+            seg_prompt = text if inner == 0 else text + CONTINUE_SUFFIX
+            seg = render_clip(models, start, seg_prompt, width, height, length, seed + index * 13 + inner,
+                              use_lora, ref_pad_image=keyframe if (anchor_identity and (index or inner)) else None)
+            parts.append(seg if not parts else seg[1:])
+            start = seg[-1:]
+    frames = torch.cat(parts, dim=0)
+    return frames[:plan_segments(float(duration_seconds))[1]]
+
+
 def render_shot(models, keyframe, prompt, width, height, duration_seconds, seed, use_lora,
-                anchor_identity=False):
-    """One shot of any length: chains 5-second Wan segments through their last frames."""
+                anchor_identity=False, segment_prompts=None, segment_seconds=None):
+    """One shot of any length: chains 5-second Wan segments through their last frames.
+
+    Customer segment prompts, when there is more than one, are rendered one piece each.
+    """
+    pieces = [str(item).strip() for item in (segment_prompts or []) if str(item).strip()]
+    if len(pieces) > 1:
+        return _render_customer_segments(
+            models, keyframe, pieces, list(segment_seconds or []), width, height,
+            duration_seconds, seed, use_lora, anchor_identity,
+        )
     segs, target = plan_segments(duration_seconds)
     parts = []
     start = keyframe
@@ -363,8 +394,14 @@ class AFE_WanShotRenderer:
                     opening_path = tail
                 else:
                     lines.append(f"  ⚠️ {sid}: 上一镜还没有画面，这一镜改从自己的首帧开口")
+            pieces = supplied_prompts(shot)
             prompt = finalize_render_prompt(
                 build_video_prompt(shot, render_style, speaking), shot, opening_mode, link_map.get(sid, ""))
+            segment_prompts = None
+            if len(pieces) > 1:
+                segment_prompts = list(pieces)
+                if opening_mode == "tail":
+                    segment_prompts[0] = segment_prompts[0] + PREVIOUS_SHOT_SUFFIX
             salt = redo_map.get(sid, 0)
             seed_eff = seed + i + salt * 9973
             with open(kf_path, "rb") as f:
@@ -400,8 +437,14 @@ class AFE_WanShotRenderer:
             try:
                 if models is None:
                     models = _load_wan(fast_4step)
-                frames = render_shot(models, load_png(opening_path), prompt, width, height, duration,
-                                     seed_eff, fast_4step, anchor_identity)
+                if segment_prompts:
+                    frames = render_shot(models, load_png(opening_path), prompt, width, height, duration,
+                                         seed_eff, fast_4step, anchor_identity,
+                                         segment_prompts=segment_prompts,
+                                         segment_seconds=shot.get("customer_segment_seconds") or [])
+                else:
+                    frames = render_shot(models, load_png(opening_path), prompt, width, height, duration,
+                                         seed_eff, fast_4step, anchor_identity)
                 write_mp4(frames, out_path, FPS)
                 save_png(frames[-1:], _tail_path(clip_dir, sid))
                 with open(meta_path, "w", encoding="utf-8") as f:

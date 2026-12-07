@@ -25,12 +25,18 @@ DEFAULT_BATCH_SIZE = 1
 
 
 def script_signature(script: str, target_shot_count: int, seconds_per_shot: int,
-                     episode_format: str = "", schema_version: str = SCHEMA_VERSION) -> str:
+                     episode_format: str = "", schema_version: str = SCHEMA_VERSION,
+                     customer_board: str = "") -> str:
     payload = {
         "script": str(script or ""), "target_shot_count": int(target_shot_count),
         "seconds_per_shot": int(seconds_per_shot), "episode_format": str(episode_format or ""),
         "schema_version": schema_version,
     }
+    # An empty board keeps the previous signature, so an analysis made before
+    # this field existed still matches the same screenplay.
+    board = str(customer_board or "").strip()
+    if board:
+        payload["customer_board"] = board
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
