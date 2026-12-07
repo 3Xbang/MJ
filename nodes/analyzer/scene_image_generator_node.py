@@ -199,6 +199,33 @@ def _parse_scene_report(report: str) -> list[dict]:
     return scenes
 
 
+def latest_scene_png(scenes_dir: str, number: int, view_short: str) -> str:
+    """Newest picture already on disk for this place and view, if one exists."""
+    prefix = f"S{number}_{view_short}_"
+    try:
+        names = [n for n in os.listdir(scenes_dir) if n.startswith(prefix) and n.lower().endswith(".png")]
+    except OSError:
+        return ""
+    if not names:
+        return ""
+    names.sort(key=lambda n: os.path.getmtime(os.path.join(scenes_dir, n)), reverse=True)
+    return names[0]
+
+
+def scene_draw_limit(redo_scenes: str, scene_names: list[str], only_listed: bool, focus_scene: str = ""):
+    """Indexes to draw when this run is a single place. None means every place."""
+    redo_map = parse_index_numbers(redo_scenes, scene_names, default_value=1)
+    focus = str(focus_scene or "").strip()
+    if only_listed and focus:
+        focused = parse_index_numbers(focus, scene_names, default_value=1)
+        if not focused:
+            raise ValueError("找不到要点名的场景：" + focus)
+        return set(focused), redo_map
+    if only_listed and redo_map:
+        return set(redo_map), redo_map
+    return None, redo_map
+
+
 # ── Node class ────────────────────────────────────────────────────────────────
 
 class AFE_SceneImageGenerator:
@@ -246,6 +273,10 @@ class AFE_SceneImageGenerator:
                                               "tooltip": "每个场景一条修改意见。例：伦敦社区超市 / 外卖厨房: 夜间湿马路，路边一个橙色外卖箱。这句话替换分析写的环境"}),
                 "redo_scenes": ("STRING", {"default": "",
                                            "tooltip": "不满意要重画的场景。例：2, 露台:2  （再次重画把冒号后的数字加 1）"}),
+                "only_listed": ("BOOLEAN", {"default": False,
+                                            "tooltip": "只画点名的这一处场景，其余沿用已经画好的图"}),
+                "focus_scene": ("STRING", {"default": "",
+                                           "tooltip": "这一次只画这一个场景的名字或序号"}),
                 "auto_all": auto_all_input(),
             },
         }
@@ -272,6 +303,8 @@ class AFE_SceneImageGenerator:
         auto_all: bool = False,
         revision_notes: str = "",
         redo_scenes: str = "",
+        only_listed: bool = False,
+        focus_scene: str = "",
     ):
         if not gate_is_open(approved, auto_all):
             return closed_result("场景图（生成前请确认场景分析报告：场景数量、环境提示词）", "dddr")
@@ -307,11 +340,30 @@ class AFE_SceneImageGenerator:
         short = {"establishing": "est", "medium": "med", "atmosphere": "atm"}
         note_map = parse_scene_notes(revision_notes)
         scene_names = [str(s.get("scene_name") or s.get("name") or "") for s in scenes]
-        redo_map = parse_index_numbers(redo_scenes, scene_names, default_value=1)
+        limit, redo_map = scene_draw_limit(redo_scenes, scene_names, only_listed, focus_scene)
 
         for i, scene in enumerate(scenes):
             # One clean English place description; the 3 views differ only by camera suffix.
             scene_name = str(scene.get("scene_name") or scene.get("name") or "")
+            if limit is not None and i not in limit:
+                for view_key, batch_list in [("establishing", establishing),
+                                              ("medium", medium),
+                                              ("atmosphere", atmosphere)]:
+                    found = latest_scene_png(scenes_dir, i + 1, short[view_key])
+                    if not found:
+                        continue
+                    kept = os.path.join(scenes_dir, found)
+                    batch_list.append(load_png(kept))
+                    reused += 1
+                    manifest.append({
+                        "asset_id": scene.get("asset_id") or scene.get("scene_id") or f"scene:{i + 1}",
+                        "scene_id": scene.get("scene_id", f"scene_{i + 1:03d}"),
+                        "scene": i + 1,
+                        "view": short[view_key],
+                        "source": "kept",
+                        "file": f"scenes/{found}",
+                    })
+                continue
             env_desc = scene.get("environment_prompt_en") \
                     or scene.get("environment_description_en") \
                     or scene.get("name", f"scene_{i+1}")

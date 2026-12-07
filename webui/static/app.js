@@ -608,7 +608,7 @@ function renderStep2() {
   if (as && a) {
     const scenes = (a.scenes || []).map((sc, i) => {
       const cur = S.sel.scene[i + 1] || 1;
-      return `<div class="group"><h3>场景 ${i + 1}：${esc(sc.scene_name)} <small style="color:var(--muted);font-weight:400">选一张作为这个场景所有镜头的地点参考</small> <label class="cast-note">修改意见<textarea data-scene-note="${esc(sc.scene_name)}" rows="2" placeholder="例如：夜间湿漉漉的马路，路边只有一个橙色外卖箱，不要画超市货架">${esc(S.sceneNotes[sc.scene_name] || '')}</textarea></label> <button class="small" data-act="redo-scene" data-scene="${i + 1}" ${S.run ? 'disabled' : ''}>🔄 不满意，重画这个场景</button></h3>
+      return `<div class="group"><h3>场景 ${i + 1}：${esc(sc.scene_name)} <small style="color:var(--muted);font-weight:400">选一张作为这个场景所有镜头的地点参考</small> <label class="cast-note">修改意见<textarea data-scene-note="${esc(sc.scene_name)}" rows="2" placeholder="例如：夜间湿漉漉的马路，路边只有一个橙色外卖箱，不要画超市货架">${esc(S.sceneNotes[sc.scene_name] || '')}</textarea></label> <button class="small" data-act="redo-scene" data-scene="${esc(sc.scene_name)}" ${S.run ? 'disabled' : ''}>🔄 重画这个场景</button></h3>
         <div class="gallery scenes">${VIEWS.map(([key, name], vi) => {
           const url = (as.scene_images[key] || [])[i];
           return url ? `<label class="pick ${cur === vi + 1 ? 'on' : ''}"><input type="radio" name="scene${i}" data-sel="scene" data-id="${i + 1}" data-val="${vi + 1}" ${cur === vi + 1 ? 'checked' : ''}>
@@ -625,7 +625,7 @@ function renderStep2() {
     const props = (as.props_images || []).length ? `<div class="group"><h3>道具白底图</h3><div class="gallery">${as.props_images.map(p =>
       `<div class="pick"><img src="${esc(p.url)}" loading="lazy" style="max-height:130px"><div class="cap">${esc(p.name)}</div></div>`).join('')}</div></div>` : '';
     result = `<h3 style="margin:18px 0 0">请挑选</h3>
-      <div class="note">点图片即可选用。角色有原图时，重画以原图的脸、头发和衣服为准，不再套用分析写错的外貌；修改意见是在原图上再改的那一句。场景写下修改意见再点「不满意，重画这个场景」，只重画这一处的三张图。选好后直接进入第 ③ 步。</div>
+      <div class="note">点图片即可选用。角色有原图时，重画以原图的脸、头发和衣服为准，修改意见是在原图上再改的那一句。场景可以单独画：上面每一行的「画这个场景」只画这一处的三张图，角色和道具保持不动。选好后直接进入第 ③ 步。</div>
       ${scenes}${cast}${props}`;
   }
   return card(2, '素材：场景、角色、道具', `
@@ -639,12 +639,17 @@ function renderStep2() {
 }
 
 /* optional reference pictures (uploaded by the user) */
-function refRow(kind, name, sub, genderFallback) {
+function refRow(kind, name, sub, genderFallback, sceneIndex) {
   const url = ((S.view.refs || {})[kind] || {})[name];
   const gender = kind === 'cast' ? genderSelect(name, genderFallback) : '';
+  const plate = kind === 'scene' ? ((((S.view.assets || {}).scene_images || {}).est || [])[sceneIndex] || '') : '';
+  const draw = kind === 'scene'
+    ? `<button class="small" data-act="redo-scene" data-scene="${esc(name)}" ${S.run ? 'disabled' : ''}>${plate ? '重画这个场景' : '画这个场景'}</button>`
+    : '';
   return `<div class="refrow"><div class="thumb">${url ? `<img src="${esc(url)}" alt="">` : '<span>无</span>'}</div>
     <div class="who"><b>${esc(name)}</b><br><small>${esc(sub || '')}</small></div>
     ${gender}
+    ${draw}
     <label class="upl">📎 ${url ? '更换' : '上传'}参考图<input type="file" accept="image/*" data-ref-kind="${kind}" data-ref-name="${esc(name)}"></label>
     ${url ? `<button class="small ghost" data-act="ref-del" data-kind="${kind}" data-name="${esc(name)}">移除</button>` : ''}</div>`;
 }
@@ -656,12 +661,13 @@ function renderRefs() {
       请先完成上面第 ① 步「分析剧本」，分析完成后这里会列出每个角色、场景和道具，你就可以逐个上传。</p></details>`;
   }
   const cast = (a.cast || []).map(c => refRow('cast', c.name, c.look, c.gender)).join('');
-  const scenes = (a.scenes || []).map(c => refRow('scene', c.scene_name, c.scene_name_en)).join('');
+  const scenes = (a.scenes || []).map((c, i) => refRow('scene', c.scene_name, c.scene_name_en, '', i)).join('');
   const nProps = Object.keys((S.view.refs || {}).prop || {}).length;
   const props = (a.props || []).map(c => refRow('prop', c.name, '')).join('');
   const n = Object.values(S.view.refs || {}).reduce((t, o) => t + Object.keys(o).length, 0);
   return `<details class="refs" open><summary>📎 我有参考图（可选）${n ? `<span class="chip" style="margin-left:8px">已上传 ${n} 张</span>` : ''}</summary>
     <p class="help">有现成的图就上传，AI 会<b>以你的图为准</b>来画，后面的首帧也会按它保持一致；没有就留空，AI 会根据文字描述来画。
+    每个场景右边的「画这个场景」只画这一处的三张图，角色和道具保持不动。已经画过的场景，同一颗按钮会重画这一处。
     每个角色先选女或男，再点「重画这个角色」，画面会按这个性别画。角色请用正面、清晰、背景干净的图；场景请用没有人的空镜头；道具请用单个物品的图。</p>
     ${cast ? `<h4>角色</h4>${cast}` : ''}${scenes ? `<h4>场景</h4>${scenes}` : ''}
     ${props ? `<details class="props" ${nProps ? 'open' : ''}><summary>道具（${(a.props || []).length} 件，需要时展开）</summary>${props}</details>` : ''}</details>`;
@@ -813,7 +819,9 @@ document.addEventListener('click', async ev => {
       const v = box.value.trim();
       if (v) S.sceneNotes[name] = v; else delete S.sceneNotes[name];
     }
-    const k = el.dataset.scene; S.redo.scene[k] = (S.redo.scene[k] || 0) + 1; saveSettingsSoon(); return runStage(2, 'scene');
+    const k = el.dataset.scene; S.redo.scene[k] = (S.redo.scene[k] || 0) + 1;
+    S.settings.scene_focus = k;
+    saveSettingsSoon(); return runStage(2, 'scene');
   }
   if (act === 'redo-kf') {
     const k = el.dataset.shot;

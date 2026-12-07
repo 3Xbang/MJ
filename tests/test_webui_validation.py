@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(ROOT))
 
 from ai_film_editor_nodes.webui.server import (
     _validate_analysis_payload, Api, MAX_REF_UPLOAD_BYTES,
+    merge_scene_files, scene_files_from_manifest,
 )
 from ai_film_editor_nodes.nodes.video.analysis_loader_node import AFE_AnalysisLoader
 import ai_film_editor_nodes.nodes.video.analysis_loader_node as analysis_loader_module
@@ -441,6 +442,22 @@ def test_recover_analysis_releases_only_missing_persisted_prompt():
         assert state["batches"][1]["status"] == "failed"
         assert "重启" in state["batches"][1]["error"]
         assert state["completed_batches"] == [1]
+
+
+def test_one_place_keeps_the_pictures_already_drawn():
+    fresh = scene_files_from_manifest([
+        {"scene": 2, "view": "est", "file": "scenes/S2_est_new.png"},
+        {"scene": 2, "view": "med", "file": "scenes/S2_med_new.png"},
+        {"scene": 2, "view": "atm", "file": "scenes/S2_atm_new.png"},
+    ])
+    assert fresh["est"] == ["", "scenes/S2_est_new.png"]
+    merged = merge_scene_files(
+        {"est": ["scenes/S1_est_shop.png"], "med": ["scenes/S1_med_shop.png"], "atm": ["scenes/S1_atm_shop.png"]},
+        fresh,
+    )
+    assert merged["est"] == ["scenes/S1_est_shop.png", "scenes/S2_est_new.png"]
+    assert merged["med"][0] == "scenes/S1_med_shop.png"
+    assert merged["atm"][1] == "scenes/S2_atm_new.png"
 
 
 if __name__ == "__main__":

@@ -231,6 +231,37 @@ def stage_part(stage: int, requested) -> str:
     return requested
 
 
+def scene_files_from_manifest(manifest) -> dict:
+    """One slot per scene index. A place this run did not draw stays an empty slot."""
+    views = ("est", "med", "atm")
+    rows = [m for m in (manifest or []) if isinstance(m, dict)]
+    if not rows:
+        return {k: [] for k in views}
+    width = max(int(m.get("scene") or 0) for m in rows)
+    files = {k: [""] * max(width, 0) for k in views}
+    for m in rows:
+        view = m.get("view")
+        idx = int(m.get("scene") or 0) - 1
+        if view in files and 0 <= idx < len(files[view]):
+            files[view][idx] = m.get("file") or ""
+    return files
+
+
+def merge_scene_files(old, fresh) -> dict:
+    """A one-place draw replaces only that place and keeps pictures already on the other places."""
+    merged = {}
+    for view in ("est", "med", "atm"):
+        slots = list((old or {}).get(view) or [])
+        for i, name in enumerate(list((fresh or {}).get(view) or [])):
+            if not name:
+                continue
+            while len(slots) <= i:
+                slots.append("")
+            slots[i] = name
+        merged[view] = slots
+    return merged
+
+
 def merge_kf_manifest(old, new) -> list:
     """A one-card redo replaces only that shot's entries and keeps the rest."""
     by = {}
@@ -257,7 +288,7 @@ def extract_results(stage: int, outputs: dict, part: str = "all") -> dict:
             res["report"] = _text(outputs.get("6", {}))
         if part != "cast":
             sm = sorted(_first_json(outputs.get("4", {}), "afe_manifest", []), key=lambda m: m["scene"])
-            res["scene_files"] = {k: [m["file"] for m in sm if m["view"] == k] for k in ("est", "med", "atm")}
+            res["scene_files"] = scene_files_from_manifest(sm)
             res["report"] = _text(outputs.get("4", {})) or res.get("report", "")
             if part != "scene":
                 res["props_files"] = [{"name": m.get("name", ""), "file": m["file"]}
@@ -526,7 +557,7 @@ class Api:
         props = st.get("props", []) if analysis_current else []
         assets = st.get("assets") if analysis_current else None
         if assets:
-            assets = {"scene_images": {k: [file_url(pname, f, pp) for f in files]
+            assets = {"scene_images": {k: [file_url(pname, f, pp) if f else "" for f in files]
                                        for k, files in assets.get("scene_files", {}).items()},
                       "props_images": [{"url": file_url(pname, p["file"], pp), "name": p.get("name", "")}
                                        for p in assets.get("props_files", [])]}
@@ -1088,7 +1119,10 @@ class Api:
         elif stage == 2:
             if part != "cast":
                 assets = dict(st.get("assets") or {})
-                assets["scene_files"] = res["scene_files"]
+                fresh = res["scene_files"]
+                if part == "scene":
+                    fresh = merge_scene_files(assets.get("scene_files"), fresh)
+                assets["scene_files"] = fresh
                 if "props_files" in res:
                     assets["props_files"] = res["props_files"]
                 st["assets"] = assets

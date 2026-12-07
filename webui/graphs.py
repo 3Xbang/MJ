@@ -39,6 +39,7 @@ DEFAULTS = {
     "cast_redo": "",
     "scene_notes": "",
     "scene_redo": "",
+    "scene_focus": "",
     "scene_view_picks": "",
     # step 3
     "kf_variants": 1,
@@ -111,8 +112,10 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
         g["4"] = _n("AFE_SceneImageGenerator", scene_report=["2", 2], render_style=style,
                     scenes_json=["2", 0], width=576, height=1024, steps=20, cfg=1.0,
                     seed=int(s["seed"]), approved=True, project_name=project,
-                    revision_notes=s.get("scene_notes", ""), redo_scenes=s.get("scene_redo", ""))
-        labels["4"] = "只重画这一处场景" if part == "scene" else "绘制场景图（每个场景 3 张）"
+                    revision_notes=s.get("scene_notes", ""), redo_scenes=s.get("scene_redo", ""),
+                    only_listed=part == "scene",
+                    focus_scene=s.get("scene_focus", "") if part == "scene" else "")
+        labels["4"] = "只画这一处场景" if part == "scene" else "绘制场景图（每个场景 3 张）"
 
     def cast_refs():
         g["6"] = _n("AFE_CastRefGenerator", cast_data=["1", 1], render_style=style, width=768,

@@ -96,4 +96,45 @@ def test_scene_step_can_redraw_one_place_from_a_note():
     assert "6" not in prompt
     assert prompt["4"]["inputs"]["revision_notes"] == "伦敦社区超市 / 外卖厨房: 夜间湿马路"
     assert prompt["4"]["inputs"]["redo_scenes"] == "2:1"
-    assert labels["4"] == "只重画这一处场景"
+    assert prompt["4"]["inputs"]["only_listed"] is True
+    assert prompt["4"]["inputs"]["focus_scene"] == ""
+    assert labels["4"] == "只画这一处场景"
+    whole, _ = build_prompt(2, "afe_project", {"scene_focus": "海边露台（泰国）"}, "out")
+    assert whole["4"]["inputs"]["only_listed"] is False
+    assert whole["4"]["inputs"]["focus_scene"] == ""
+    one, _ = build_prompt(
+        2, "afe_project",
+        {"scene_focus": "海边露台（泰国）", "scene_redo": "店内（英国）:2, 海边露台（泰国）:1", "make_props": True},
+        "out", part="scene",
+    )
+    assert "5" not in one and "6" not in one
+    assert one["4"]["inputs"]["only_listed"] is True
+    assert one["4"]["inputs"]["focus_scene"] == "海边露台（泰国）"
+
+
+def test_naming_one_place_does_not_draw_the_others():
+    import os
+    from ai_film_editor_nodes.nodes.analyzer.scene_image_generator_node import latest_scene_png, scene_draw_limit
+    names = ["店内（英国）", "海边露台（泰国）", "店门口"]
+    limit, salts = scene_draw_limit(
+        "店内（英国）:2, 海边露台（泰国）:1", names, True, "海边露台（泰国）",
+    )
+    assert limit == {1}
+    assert salts[0] == 2 and salts[1] == 1
+    assert scene_draw_limit("店内（英国）:2", names, False, "海边露台（泰国）")[0] is None
+    folder = os.path.join(os.path.dirname(__file__), "_scene_png_tmp")
+    os.makedirs(folder, exist_ok=True)
+    older = os.path.join(folder, "S1_est_old.png")
+    newer = os.path.join(folder, "S1_est_new.png")
+    try:
+        open(older, "wb").close()
+        open(newer, "wb").close()
+        os.utime(older, (1, 1_000_000_000))
+        os.utime(newer, (1, 1_000_000_100))
+        assert latest_scene_png(folder, 1, "est") == "S1_est_new.png"
+        assert latest_scene_png(folder, 2, "est") == ""
+    finally:
+        for name in (older, newer):
+            if os.path.exists(name):
+                os.remove(name)
+        os.rmdir(folder)
