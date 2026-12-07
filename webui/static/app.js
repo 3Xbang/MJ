@@ -482,7 +482,8 @@ function renderAnalysisProgress() {
     || batches.some(b => b.status && b.status !== 'pending') || p.current_batch;
   if (!started && p.analysis_status !== 'complete') return '';
   const oneByOne = Number(p.batch_size) === 1;
-  const current = p.current_batch ? (oneByOne ? `正在分析镜头 ${p.current_batch}` : `第 ${p.current_batch} 批`)
+  const current = p.analysis_status === 'complete' ? '分析完成'
+    : p.current_batch ? (oneByOne ? `正在分析镜头 ${p.current_batch}` : `第 ${p.current_batch} 批`)
     : (p.failed_batches || []).length ? '等待重试' : '等待继续';
   const completed = `${p.completed_shot_count || 0}/${p.target_shot_count || 0}`;
   const failed = (p.batches || []).filter(b => b.status === 'failed');

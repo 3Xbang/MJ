@@ -208,6 +208,53 @@ def test_project_view_hides_stale_analysis_and_dependent_references():
         assert view["refs"] == {"cast": {}, "scene": {}, "prop": {}}
 
 
+def test_finished_analysis_stays_visible_when_only_the_storyboard_hash_was_missing():
+    import tempfile
+    from ai_film_editor_nodes.nodes.director.customer_board import job_script
+    from ai_film_editor_nodes.nodes.director.screenplay_source_units import film_shot_count
+    from ai_film_editor_nodes.nodes.director.script_analysis_session import (
+        AnalysisSessionStore, script_signature,
+    )
+    board = "不要花字。\n第 01 段　镜 01　0 到 5 秒\n甲走进房间。"
+    settings = {"script": "甲走进房间。", "script_board": board, "duration": 5, "seconds_per_shot": 5}
+    script = job_script(settings)
+    count = film_shot_count(script, 5, 5)
+    assert count == 1
+    with tempfile.TemporaryDirectory() as root:
+        api = Api(root, "http://127.0.0.1:8188")
+        project = api.project_path("board")
+        os.makedirs(project, exist_ok=True)
+        store = AnalysisSessionStore(os.path.join(project, "analysis_session"), 1)
+        session = store.create(script, count, 5, [{"scene_id": "scene_001", "source_blocks": [{
+            "source_block_id": "block_001", "source_text": script,
+        }]}], cast=[{"name": "甲"}])
+        assert session["script_signature"] == script_signature(script, count, 5, "")
+        assert session["script_signature"] != script_signature(script, count, 5, "", customer_board=board)
+        session["analysis_status"] = "complete"
+        session["parsed_shots"] = [{"shot_id": "shot_001"}]
+        store.save(session)
+        analysis = _complete_analysis()
+        analysis["session_signature"] = session["script_signature"]
+        analysis["cast"] = [{"name": "甲", "role_type": "lead", "appearance_en": "a person"}]
+        with open(os.path.join(project, "analysis.json"), "w", encoding="utf-8") as fh:
+            json.dump(analysis, fh)
+        with open(os.path.join(project, "ui_state.json"), "w", encoding="utf-8") as fh:
+            json.dump({"settings": settings, "scenes": [{"scene_name": "房间"}]}, fh)
+        view = api.project_view("board")
+        assert view["stale_analysis"] is False
+        assert view["has_analysis"] is True
+        assert view["analysis"]["cast"][0]["name"] == "甲"
+        kept = store.load()
+        assert kept["parsed_shots"] == [{"shot_id": "shot_001"}]
+        assert kept["script_signature"] == script_signature(script, count, 5, "", customer_board=board)
+        settings["script_board"] = board + "\n再加一条规则。"
+        with open(os.path.join(project, "ui_state.json"), "w", encoding="utf-8") as fh:
+            json.dump({"settings": settings}, fh)
+        changed = api.project_view("board")
+        assert changed["stale_analysis"] is True
+        assert store.load()["parsed_shots"] == [{"shot_id": "shot_001"}]
+
+
 def test_numbered_script_stays_visible_when_duration_divides_to_another_count():
     import tempfile
     from ai_film_editor_nodes.nodes.director.script_analysis_session import AnalysisSessionStore

@@ -357,6 +357,17 @@ class Api:
         _validate_analysis_payload(analysis)
         return analysis
 
+    def _retarget_published_signature(self, project_path: str, old_signature: str, new_signature: str) -> None:
+        """Point an already published analysis at a signature that only gained the storyboard."""
+        if not old_signature or not new_signature or old_signature == new_signature:
+            return
+        path = os.path.join(project_path, "analysis.json")
+        published = read_json(path, {}) or {}
+        if published.get("session_signature") != old_signature:
+            return
+        published["session_signature"] = new_signature
+        write_json(path, published)
+
     def _publish_completed_session(self, project_path: str, session: dict) -> dict:
         """Repair the final publish window after a process or ComfyUI restart."""
         if session.get("analysis_status") != "complete":
@@ -436,13 +447,6 @@ class Api:
         pp = self.project_path(name)
         pname = safe_project_name(name)
         st = self.state(pp)
-        session = self.session_store(pp).load()
-        if session and session.get("analysis_status") == "complete":
-            try:
-                self._publish_completed_session(pp, session)
-            except (ValueError, KeyError, TypeError):
-                logger.exception("Unable to republish completed analysis session")
-        analysis = read_json(os.path.join(pp, "analysis.json"))
         settings = st.get("settings") or {}
         script = job_script(settings)
         target_count = film_shot_count(
@@ -450,6 +454,24 @@ class Api:
             int(settings.get("duration", 180) or 180),
             int(settings.get("seconds_per_shot", 5) or 5),
         )
+        board = settings.get("script_board") or ""
+        store = self.session_store(pp)
+        session = store.load()
+        if session:
+            signed = session.get("script_signature")
+            session = store.adopt_customer_board(
+                session, script, target_count,
+                int(settings.get("seconds_per_shot", 5) or 5),
+                settings.get("episode", ""), board,
+            )
+            if session.get("script_signature") != signed:
+                self._retarget_published_signature(pp, signed, session.get("script_signature"))
+        if session and session.get("analysis_status") == "complete":
+            try:
+                self._publish_completed_session(pp, session)
+            except (ValueError, KeyError, TypeError):
+                logger.exception("Unable to republish completed analysis session")
+        analysis = read_json(os.path.join(pp, "analysis.json"))
         expected_signature = script_signature(
             script, target_count,
             int(settings.get("seconds_per_shot", 5)), settings.get("episode", ""),
@@ -689,6 +711,7 @@ class Api:
                     script=script, target_shot_count=target_count,
                     seconds_per_shot=int(s["seconds_per_shot"]),
                     episode_format=s.get("episode", ""), scene_map=_build_scene_map(script),
+                    customer_board=board,
                 )
             except ValueError as exc:
                 return web.json_response({"error": str(exc)}, status=400)
@@ -812,6 +835,13 @@ class Api:
         if stage >= 2:
             current_session = self.session_store(pp).load()
             if current_session:
+                signed = current_session.get("script_signature")
+                current_session = self.session_store(pp).adopt_customer_board(
+                    current_session, script, target_count,
+                    int(s.get("seconds_per_shot", 5)), s.get("episode", ""), board,
+                )
+                if current_session.get("script_signature") != signed:
+                    self._retarget_published_signature(pp, signed, current_session.get("script_signature"))
                 expected_signature = script_signature(
                     script, target_count,
                     int(s.get("seconds_per_shot", 5)), s.get("episode", ""),

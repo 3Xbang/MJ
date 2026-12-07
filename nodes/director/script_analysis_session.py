@@ -151,12 +151,15 @@ class AnalysisSessionStore:
         return state
 
     def create(self, script: str, target_shot_count: int, seconds_per_shot: int,
-               scene_map: list[dict], episode_format: str = "", cast: list | None = None) -> dict:
+               scene_map: list[dict], episode_format: str = "", cast: list | None = None,
+               customer_board: str = "") -> dict:
         manifest = _unit_manifest(scene_map)
         total = int(target_shot_count)
         if total <= 0:
             raise ValueError("目标镜头数必须大于零")
-        session_script_signature = script_signature(script, total, seconds_per_shot, episode_format)
+        session_script_signature = script_signature(
+            script, total, seconds_per_shot, episode_format, customer_board=customer_board,
+        )
         batches = []
         all_units = [
             (item["source_block_id"], unit)
@@ -244,9 +247,43 @@ class AnalysisSessionStore:
         }
         return self.save(state)
 
+    def adopt_customer_board(self, state: dict, script: str, target_shot_count: int,
+                              seconds_per_shot: int, episode_format: str = "",
+                              customer_board: str = "") -> dict:
+        """Keep finished shots when a session predates the storyboard hash.
+
+        The composed script is unchanged. Only the customer storyboard was
+        missing from the signature, so stamp the current board onto it.
+        A different script, or a board that was already hashed, is left alone.
+        """
+        if not state:
+            return state
+        board = str(customer_board or "")
+        wanted = script_signature(
+            script, target_shot_count, seconds_per_shot, episode_format, customer_board=board,
+        )
+        if state.get("script_signature") == wanted or not board.strip():
+            return state
+        legacy = script_signature(
+            script, target_shot_count, seconds_per_shot, episode_format, customer_board="",
+        )
+        if state.get("script_signature") != legacy or state.get("script") != str(script or ""):
+            return state
+        state["script_signature"] = wanted
+        return self.save(state)
+
     def ensure(self, **kwargs) -> dict:
         state = self.load()
-        signature = script_signature(kwargs["script"], kwargs["target_shot_count"], kwargs["seconds_per_shot"], kwargs.get("episode_format", ""))
+        board = kwargs.get("customer_board", "")
+        signature = script_signature(
+            kwargs["script"], kwargs["target_shot_count"], kwargs["seconds_per_shot"],
+            kwargs.get("episode_format", ""), customer_board=board,
+        )
+        if state and state.get("script_signature") != signature:
+            state = self.adopt_customer_board(
+                state, kwargs["script"], kwargs["target_shot_count"], kwargs["seconds_per_shot"],
+                kwargs.get("episode_format", ""), board,
+            )
         if state and state.get("script_signature") == signature:
             # An unfinished 4-shot batch session is rebuilt as one shot per call.
             # A finished analysis is left as-is.
