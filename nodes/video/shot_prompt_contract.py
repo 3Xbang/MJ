@@ -287,69 +287,44 @@ def _shot_blob(shot: dict) -> str:
     return "\n".join(_text(part) for part in parts if _text(part))
 
 
+_FRAME_MODES = {
+    "title": ("Frame mode: title card. Solid black frame. No people, no set, no props, no letters. "
+              "Titles are added in post."),
+    "split": ("Frame mode: split screen. Each side shows only the place, people, and action this shot assigns to that side."),
+    "pip": ("Frame mode: picture in picture. The main place fills the frame. "
+            "The second place appears only inside the inset this shot describes."),
+    "phone": ("Frame mode: vertical phone screen. The whole frame is that screen. "
+              "Show only what this shot places inside it."),
+}
+
+
 def frame_layout(shot: dict) -> str:
-    """Audience frame for this vertical film. Empty when the shot is not this grammar."""
+    """Camera mode from the shot's own 机位. The shot text supplies the place and the action."""
     text = _shot_blob(shot)
     if not text:
         return ""
     if re.search(r"片名卡|title card", text, re.IGNORECASE):
         return "title"
-    if re.search(r"分屏|split[- ]screen", text, re.IGNORECASE):
-        if re.search(r"计算器|calculator", text, re.IGNORECASE) and re.search(r"手机|phone", text, re.IGNORECASE):
-            return "split_phone_calc"
-        return "split"
-    if re.search(r"新订单|接单键|new order", text, re.IGNORECASE):
-        return "order_phone"
-    if re.search(r"卷帘门|店门口|门外反打|shutter door", text, re.IGNORECASE):
-        return "door"
-    phone = re.search(r"手机竖屏|手机界面|vertical phone", text, re.IGNORECASE)
-    bangkok = re.search(r"曼谷|露台|Bangkok", text, re.IGNORECASE)
-    establishing = re.search(r"刚天亮|04:50|21:50|这么晚还打过来", text)
-    if phone and establishing:
-        return "phone"
-    if phone or bangkok:
+    if re.search(r"画中画|picture-in-picture|picture in picture", text, re.IGNORECASE):
         return "pip"
-    if re.search(r"店内|收银台|冷柜|货架|账单|6000\s?K|冷白", text, re.IGNORECASE):
-        return "shop"
+    if re.search(r"分屏|split[- ]screen", text, re.IGNORECASE):
+        return "split"
+    if re.search(r"手机竖屏|手机界面|vertical phone", text, re.IGNORECASE):
+        return "phone"
     return ""
 
 
 def production_clause(shot: dict) -> str:
-    """Image and video share this frame. 花字 stay out of the picture."""
-    layout = frame_layout(shot)
-    if not layout:
-        return ""
-    text = _shot_blob(shot)
-    if layout == "title":
-        return ("Vertical 9:16 solid black title card. No people, no set, no props, no letters. "
-                "The title is added in post.")
+    """Shared frame mode for stills and clips. Shot facts stay in the screenplay fields."""
     bits = [
-        "Vertical 9:16.",
+        "Frame: vertical 9:16.",
         "Do not draw captions, subtitles, titles, or 花字.",
-        "If a bill, cardboard, calculator, or paper sign is in the shot, write only the figures this shot names onto that object.",
+        "Draw writing only when this shot shows it on a physical object, and only the characters this shot writes there.",
         "Only the people named in this shot. One shot, one action.",
     ]
-    if "小宇" in text:
-        bits.append("小宇 looks tired rather than miserable. The turn is in the action.")
-    if "小舟" in text:
-        bits.append("小舟 says a sum as if it startles her, not as an accusation.")
-    if "胖叔" in text:
-        bits.append("胖叔 stays seated and unforced. Finger taps keep one steady rhythm. No shouting, no glaring.")
-    frames = {
-        "phone": ("The whole frame is one vertical phone screen with a thin bezel. Inside it: the Bangkok terrace at 05:00, "
-                  "cold blue natural light, sea highlights not blown out. The time-zone caption is post, not drawn."),
-        "split": ("One vertical frame, two panels. Left is the shop under 6000K cool white tubes, no vignette. "
-                  "Right is a vertical phone. Bangkok at 05:00 stays inside that phone, cold blue, sea highlights not blown out."),
-        "split_phone_calc": ("One vertical frame, two panels. Left is the phone screen showing the Bangkok terrace at 05:00, cold blue. "
-                             "Right is the shop counter, the calculator, and the handwritten per-order costs, under 6000K cool white tubes, no vignette."),
-        "pip": ("The shop under 6000K cool white tubes fills the frame, no vignette. "
-                "The call sits in a vertical phone picture-in-picture, and that screen is the only warm light. "
-                "Bangkok at 05:00 stays inside the phone."),
-        "order_phone": "Close view of the phone in the shop. 6000K cool white room, no vignette. The screen light hits the chin. Bangkok is not in this frame.",
-        "door": "Shop doorway. 3000K orange street light outside meets the 6000K cool white interior. No vignette.",
-        "shop": "Shop interior. 6000K cool white tubes from above, no vignette. Bangkok is not in this frame.",
-    }
-    bits.append(frames[layout])
+    layout = frame_layout(shot)
+    if layout:
+        bits.append(_FRAME_MODES[layout])
     return " ".join(bits)
 
 

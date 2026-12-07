@@ -594,12 +594,12 @@ CAMERA SELECTION RULES (must follow these):
 - Character thinking / internal moment → close_up, camera: slow_push_in
 - Scene transition → wide shot, camera: static or pan
 
-When the screenplay is a vertical 9:16 film, or a shot names 分屏, 手机竖屏, 花字, 曼谷, or 店内:
-- Copy the layout words into director_notes: 分屏, 手机竖屏内框, 俯拍, 门外反打, or 片名卡.
-- shot_description shows only what the camera sees. 花字, subtitles, and the sound column are post. Do not describe them as letters in the picture.
-- Handwriting on a bill, cardboard, calculator, or paper sign stays in the description, with the exact characters from the shot.
-- Shop interior light is 6000K cool white tubes, no vignette. Bangkok terrace light is 05:00 cold blue natural light. The shop doorway is 3000K orange street light against that cool interior.
-- A person appears only when this shot names that person. Bangkok appears only inside a phone, except the one establishing phone-screen shot.
+STORYBOARD FRAME MODE:
+- Put the shot's camera layout into director_notes when it has one: 分屏, 画中画, 手机竖屏内框, 片名卡, or the shot size and angle.
+- 花字, subtitles, and the sound column are post. Do not describe them as letters in the picture.
+- Writing that the picture itself puts on an object stays in the description, copied from that shot.
+- Describe only the people this shot names.
+- A second place appears only in the layout this shot gives it: inside a phone screen, on one side of a split, or in an inset.
 
 Return ONLY the JSON object."""
 

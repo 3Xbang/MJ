@@ -75,22 +75,7 @@ def scene_view_prompt(env_desc: str, render_style: str, view_key: str, note: str
     else:
         place = env_desc
     base = f"{place}, {render_style}, empty scene, no people"
-    prompt = f"{base}. {_VIEW_SUFFIX[view_key]}"
-    light = _place_light(place)
-    return f"{prompt}. {light}" if light else prompt
-
-
-def _place_light(place: str) -> str:
-    """Empty-set light for this film. Other places keep the analyzed sentence."""
-    text = place or ""
-    if re.search(r"曼谷|露台|Bangkok|清晨五点|05:00", text, re.IGNORECASE):
-        return ("Vertical 9:16 empty terrace at 05:00, cold blue natural light, "
-                "sea highlights not blown out, no phone, no text")
-    if re.search(r"卷帘门|店门口|3000\s?K", text, re.IGNORECASE):
-        return "Vertical 9:16 shop doorway, 3000K orange street light meeting 6000K cool white interior, no text"
-    if re.search(r"店内|收银台|冷柜|货架|冷白|6000\s?K", text, re.IGNORECASE):
-        return "Vertical 9:16 empty shop, 6000K cool white tubes from above, no vignette, no text"
-    return ""
+    return f"{base}. {_VIEW_SUFFIX[view_key]}"
 
 
 def _get_node(name: str):
