@@ -1,6 +1,6 @@
 """A customer storyboard replaces the shot list. Rules stay text for the model."""
 from ai_film_editor_nodes.nodes.director.customer_board import (
-    job_script, rules_clause, split_customer_board,
+    job_script, rules_clause, split_customer_board, split_ruled_prompts,
 )
 from ai_film_editor_nodes.nodes.director.screenplay_source_units import film_shot_count
 from ai_film_editor_nodes.nodes.director.script_analysis_session import script_signature
@@ -51,6 +51,12 @@ def test_no_board_leaves_the_script_and_its_signature_unchanged():
     assert script_signature("甲。", 2, 15, "ep", customer_board="不要字幕") != plain
     same = job_script({"script": "甲走进房间。", "script_board": "画面不要字幕。"})
     assert same == "甲走进房间。"
+
+
+def test_ruled_prompts_keep_one_piece_per_segment():
+    raw = "风格。\n俯拍账单。\n---\n风格。\n接上段，把后半句说完。"
+    assert split_ruled_prompts(raw, 2) == ["风格。\n俯拍账单。", "风格。\n接上段，把后半句说完。"]
+    assert split_ruled_prompts("只有一段", 2) == []
 
 
 def test_a_supplied_prompt_is_copied_whole():

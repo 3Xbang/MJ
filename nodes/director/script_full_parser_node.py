@@ -17,7 +17,7 @@ from ai_film_editor_nodes.lib.utils.logger import get_logger
 from ai_film_editor_nodes.nodes.video.shot_prompt_contract import normalize_shot
 from ai_film_editor_nodes.nodes.director.screenplay_sections import section_guide, split_sections
 from ai_film_editor_nodes.nodes.director.customer_board import (
-    board_for_script, rules_clause, split_customer_board,
+    board_for_script, rules_clause, split_customer_board, split_ruled_prompts,
 )
 from ai_film_editor_nodes.nodes.director.screenplay_source_units import (
     explicit_shot_plan,
@@ -541,7 +541,7 @@ Rules:
 
 # ── Phase 2 system prompt ─────────────────────────────────────────────────────
 PHASE2_SYSTEM = """You are a professional cinematographer. Given a shot description and context, generate detailed cinematic directions.
-If the user message includes customer production rules, follow those rules where they conflict with the defaults below. When it asks for generation_prompts, copy every sentence the rules say to copy.
+If the user message includes customer production rules, follow those rules where they conflict with the defaults below. Keep the reply a single JSON object.
 
 CRITICAL RULE: The "Description" field in the user message contains the ACTUAL scene content
 (location, set pieces, props, action) taken directly from the real screenplay. You MUST extract
@@ -1669,6 +1669,30 @@ class AFE_ScriptFullParser:
         generated = output_ids[0][inputs.input_ids.shape[1]:]
         return self._tokenizer.decode(generated, skip_special_tokens=True)
 
+    def _prompts_under_rules(self, rules: str, prompts: list[str], model_path: str) -> list[str]:
+        """Ask the model to apply the customer's rules. A bad reply keeps the segment text."""
+        prompts = [str(item).strip() for item in prompts if str(item).strip()]
+        if not prompts or not str(rules or "").strip():
+            return prompts
+        numbered = "\n\n".join(f"[{number}] {prompt}" for number, prompt in enumerate(prompts, start=1))
+        user = (
+            rules_clause(rules)
+            + "\n\nSegment texts:\n"
+            + numbered
+            + "\n\nApply the rules to every segment. Return one generation prompt per segment, in order. "
+            "Separate prompts with a line that contains only ---. No JSON. "
+            "Copy every sentence the rules say to copy."
+        )
+        try:
+            raw = self._call_llm(
+                "You apply the customer production rules to the segment texts and return only those prompts.",
+                user, model_path, max_new_tokens=2048,
+            )
+        except Exception as exc:
+            logger.warning("[AFE_ScriptFullParser] rule prompt failed, keeping the segment text: %s", exc)
+            return prompts
+        return split_ruled_prompts(raw, len(prompts)) or prompts
+
     # ── ComfyUI interface ─────────────────────────────────────────────────────
 
     RENDER_STYLES = [
@@ -2144,49 +2168,35 @@ class AFE_ScriptFullParser:
             shot_number = int(str(shot_id).rsplit("_", 1)[-1])
             board_shot = customer["shots"][shot_number - 1] if 0 < shot_number <= len(customer["shots"]) else None
             customer_prompts = list(board_shot["prompts"]) if board_shot else []
-            if clause or customer_prompts:
-                if clause:
-                    p2_user += "\n\n" + clause
-                if customer_prompts:
-                    numbered = "\n".join(f"[{n}] {prompt}" for n, prompt in enumerate(customer_prompts, start=1))
-                    p2_user += (
-                        f"\n\nThe customer already wrote {len(customer_prompts)} segment text(s) for this shot. "
-                        "Apply the customer rules to these segments. "
-                        f'Return "generation_prompts" as a JSON array of exactly {len(customer_prompts)} strings, '
-                        "one per segment, in order. Each string is the generation prompt the rules require. "
-                        "Copy any sentence the rules say to copy.\n"
-                        + numbered
-                    )
-                else:
-                    p2_user += (
-                        '\n\nReturn "generation_prompt" as the one generation prompt these rules require for this shot.'
-                    )
+            if clause:
+                p2_user += "\n\n" + clause + "\n\nKeep this reply one JSON object. Do not paste the segment text into it."
 
-            try:
-                p2_budget = 2048 if clause or customer_prompts else 768
-                p2_raw = self._call_llm(PHASE2_SYSTEM, p2_user, model_path, max_new_tokens=p2_budget)
-                p2_data = self._parse_llm_json(p2_raw)
-                if not isinstance(p2_data, dict) or not p2_data:
-                    raise ValueError("Phase 2 返回为空或不是 JSON 对象")
-            except Exception as exc:
-                logger.error("[AFE_ScriptFullParser] Phase 2 failed for %s: %s", shot_id, exc)
-                raise ValueError(
-                    f"分镜 {shot_id} 的 Phase 2 深度解析失败：{exc}。"
-                    "已阻止保存不完整分析，请重试剧本分析。"
-                ) from exc
-
-            written = p2_data.pop("generation_prompts", None)
-            if not written:
-                written = p2_data.pop("generation_prompt", None)
-            else:
-                p2_data.pop("generation_prompt", None)
-            if isinstance(written, str):
-                written = [written]
-            generation_prompts = [str(item).strip() for item in written or [] if str(item).strip()]
-            if customer_prompts and len(generation_prompts) != len(customer_prompts):
-                generation_prompts = list(customer_prompts)
-            elif not customer_prompts and len(generation_prompts) != 1:
-                generation_prompts = []
+            p2_data = None
+            last_error = None
+            for _attempt in range(2):
+                try:
+                    p2_raw = self._call_llm(PHASE2_SYSTEM, p2_user, model_path, max_new_tokens=768)
+                    parsed = self._parse_llm_json(p2_raw)
+                    if not isinstance(parsed, dict) or not parsed:
+                        raise ValueError("Phase 2 返回为空或不是 JSON 对象")
+                    p2_data = parsed
+                    break
+                except Exception as exc:
+                    last_error = exc
+                    logger.warning("[AFE_ScriptFullParser] Phase 2 attempt failed for %s: %s", shot_id, exc)
+            if p2_data is None:
+                if not customer_prompts:
+                    logger.error("[AFE_ScriptFullParser] Phase 2 failed for %s: %s", shot_id, last_error)
+                    raise ValueError(
+                        f"分镜 {shot_id} 的 Phase 2 深度解析失败：{last_error}。"
+                        "已阻止保存不完整分析，请重试剧本分析。"
+                    ) from last_error
+                logger.warning(
+                    "[AFE_ScriptFullParser] %s keeps the customer segment after Phase 2 failed: %s",
+                    shot_id, last_error,
+                )
+                p2_data = {}
+            generation_prompts = self._prompts_under_rules(customer["rules"], customer_prompts, model_path)
 
             # Phase 2 is also untrusted. Keep only values whose words are
             # supported by this exact source fragment. This prevents a missing

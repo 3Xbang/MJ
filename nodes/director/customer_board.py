@@ -60,6 +60,14 @@ def split_customer_board(text: str) -> dict:
     return {"rules": source[:marks[0].start()].strip(), "shots": shots}
 
 
+def split_ruled_prompts(raw: str, expected: int) -> list[str]:
+    """Split a plain-text reply into one prompt per segment. A bad count returns nothing."""
+    parts = [part.strip() for part in re.split(r"\n[ \t]*---[ \t]*\n", str(raw or "")) if part.strip()]
+    if expected > 0 and len(parts) == expected:
+        return parts
+    return []
+
+
 def rules_clause(rules: str, boundaries_fixed: bool = False) -> str:
     """Tell the model to obey customer rules. Empty when the customer wrote none."""
     text = str(rules or "").strip()
