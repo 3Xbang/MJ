@@ -41,6 +41,8 @@ DEFAULTS = {
     "scene_redo": "",
     "scene_focus": "",
     "scene_view_picks": "",
+    "props_notes": "",
+    "props_redo": "",
     # step 3
     "kf_variants": 1,
     "kf_picks": "",
@@ -151,7 +153,8 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
             analyzers(); scene_images()
             if part != "scene" and s["make_props"]:
                 g["5"] = _n("AFE_PropsImageGenerator", props_report=["3", 2], props_json=["3", 0],
-                            size=1024, steps=20, seed=int(s["seed"]), approved=True, project_name=project)
+                            size=1024, steps=20, seed=int(s["seed"]), approved=True, project_name=project,
+                            revision_notes=s.get("props_notes", ""), redo_props=s.get("props_redo", ""))
                 labels["5"] = "绘制道具图"
 
     elif stage == 3:
@@ -159,7 +162,8 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
         loader(); analyzers(); scene_images(); cast_refs()
         if s["make_props"]:
             g["5"] = _n("AFE_PropsImageGenerator", props_report=["3", 2], props_json=["3", 0],
-                         size=1024, steps=20, seed=int(s["seed"]), approved=True, project_name=project)
+                         size=1024, steps=20, seed=int(s["seed"]), approved=True, project_name=project,
+                         revision_notes=s.get("props_notes", ""), redo_props=s.get("props_redo", ""))
         g["11"] = _n("AFE_ShotKeyframeGenerator", shot_sequence=["1", 0], cast_data=["1", 1],
                      scene_images=["4", 0], character_refs=["6", 0], project_name=project,
                      render_style=style, max_shots=0 if one else _max_shots(s), overwrite=False, resolution=1024,

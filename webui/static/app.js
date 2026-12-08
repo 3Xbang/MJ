@@ -20,8 +20,8 @@ const S = {
   view: null,
   settings: {},
   sel: { cast: {}, scene: {}, kf: {} },
-  redo: { cast: {}, scene: {}, kf: {}, video: {} },
-  long: {}, links: {}, notes: {}, castNotes: {}, sceneNotes: {}, genders: {}, skip: new Set(),
+  redo: { cast: {}, scene: {}, kf: {}, video: {}, prop: {} },
+  long: {}, links: {}, notes: {}, castNotes: {}, sceneNotes: {}, propNotes: {}, genders: {}, skip: new Set(),
   open: {}, tab: 'shots', beat: '', scriptTab: 'plot',
   run: null, dock: null,
   clientId: 'afe-' + Math.random().toString(36).slice(2),
@@ -95,11 +95,14 @@ function syncFromSettings() {
   S.redo.scene = parsePairs(s.scene_redo);
   S.redo.kf = parsePairs(s.kf_redo);
   S.redo.video = parsePairs(s.video_redo);
+  S.redo.prop = {};
+  String(s.props_redo || '').split(/[,;，；\s]+/).filter(Boolean).forEach(n => { S.redo.prop[n] = 1; });
   S.long = parsePairs(s.long_takes);
   S.links = parseLinkText(s.shot_links);
   S.notes = parseLinkText(s.kf_notes);
   S.castNotes = parseCastNotes(s.cast_notes);
   S.sceneNotes = parseCastNotes(s.scene_notes);
+  S.propNotes = parseCastNotes(s.props_notes);
   S.skip = new Set(String(s.skip_shots || '').split(/[,;，；\s]+/).filter(Boolean));
   S.genders = parseGenders(s.cast_genders);
 }
@@ -117,6 +120,8 @@ function syncToSettings() {
   s.kf_notes = composeLinks(S.notes);
   s.cast_notes = composeLinks(S.castNotes);
   s.scene_notes = composeLinks(S.sceneNotes);
+  s.props_notes = composeLinks(S.propNotes);
+  s.props_redo = Object.keys(S.redo.prop || {}).join(', ');
   s.skip_shots = [...S.skip].join(', ');
   s.cast_genders = Object.entries(S.genders).filter(([, v]) => v === 'female' || v === 'male')
     .map(([k, v]) => `${k}:${v}`).join(', ');
@@ -623,7 +628,12 @@ function renderStep2() {
           <img src="${esc(x.url)}" loading="lazy"><div class="cap">${x.source === 'upload' ? '你的原图' : '版本 ' + x.variant}</div></label>`).join('')}</div></div>`;
     }).join('');
     const props = (as.props_images || []).length ? `<div class="group"><h3>道具白底图</h3><div class="gallery">${as.props_images.map(p =>
-      `<div class="pick"><img src="${esc(p.url)}" loading="lazy" style="max-height:130px"><div class="cap">${esc(p.name)}</div></div>`).join('')}</div></div>` : '';
+      `<div class="pick prop-pick" data-prop-name="${esc(p.name)}">
+        <img src="${esc(p.url)}" loading="lazy" style="max-height:130px">
+        <div class="cap">${esc(p.name)}</div>
+        <label class="cast-note">修改意见<textarea data-prop-note="${esc(p.name)}" rows="2" placeholder="例如：深褐色圆形佛珠，108颗，串成手串">${esc(S.propNotes[p.name] || '')}</textarea></label>
+        <button class="small" data-act="redo-prop" data-prop="${esc(p.name)}" ${S.run ? 'disabled' : ''}>🔄 重画</button>
+      </div>`).join('')}</div></div>` : '';
     result = `<h3 style="margin:18px 0 0">请挑选</h3>
       <div class="note">点图片即可选用。角色有原图时，重画以原图的脸、头发和衣服为准，修改意见是在原图上再改的那一句。场景可以单独画：上面每一行的「画这个场景」只画这一处的三张图，角色和道具保持不动。选好后直接进入第 ③ 步。</div>
       ${scenes}${cast}${props}`;
@@ -822,6 +832,17 @@ document.addEventListener('click', async ev => {
     const k = el.dataset.scene; S.redo.scene[k] = (S.redo.scene[k] || 0) + 1;
     S.settings.scene_focus = k;
     saveSettingsSoon(); return runStage(2, 'scene');
+  }
+  if (act === 'redo-prop') {
+    const box = el.closest('.prop-pick')?.querySelector('[data-prop-note]');
+    if (box) {
+      const name = box.dataset.propNote;
+      const v = box.value.trim();
+      if (v) S.propNotes[name] = v; else delete S.propNotes[name];
+    }
+    const k = el.dataset.prop;
+    S.redo.prop[k] = (S.redo.prop[k] || 0) + 1;
+    saveSettingsSoon(); return runStage(2, 'all');
   }
   if (act === 'redo-kf') {
     const k = el.dataset.shot;

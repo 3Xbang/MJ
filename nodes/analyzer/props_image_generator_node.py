@@ -17,6 +17,7 @@ from ai_film_editor_nodes.nodes.video._common import (  # noqa: E402
     auto_all_input, closed_result, fit_to_canvas, gate_input, gate_is_open, load_png, md5, project_dir,
     save_png, sub_dir, tensor_sig,
 )
+from ai_film_editor_nodes.nodes.analyzer.scene_image_generator_node import parse_scene_notes  # noqa: E402
 
 # Shared model cache with scene generator
 _MODEL_CACHE: dict = {}
@@ -138,6 +139,10 @@ class AFE_PropsImageGenerator:
                 "approved": gate_input("生成道具白底图"),
                 "project_name": ("STRING", {"default": "afe_project"}),
                 "auto_all": auto_all_input(),
+                "revision_notes": ("STRING", {"default": "", "multiline": True,
+                                              "tooltip": "每个道具一条修改意见。例：深棕色小叶紫檀佛珠: 深褐色圆珠，108颗，串成一圈。这句话替换 AI 生成的道具描述"}),
+                "redo_props": ("STRING", {"default": "",
+                                          "tooltip": "不满意要重画的道具名。例：佛珠, 金链  （再次重画在末尾加一个空格或数字让签名变化）"}),
             },
         }
 
@@ -157,6 +162,8 @@ class AFE_PropsImageGenerator:
         approved: bool = False,
         project_name: str = "afe_project",
         auto_all: bool = False,
+        revision_notes: str = "",
+        redo_props: str = "",
     ):
         if not gate_is_open(approved, auto_all):
             return closed_result("道具白底图（生成前请确认道具分析报告）", "dr")
@@ -185,10 +192,22 @@ class AFE_PropsImageGenerator:
         failures = []
         made = reused = 0
 
+        note_map = parse_scene_notes(revision_notes)   # prop_name -> correction text
+        # Build redo set from comma/semicolon-separated prop names
+        redo_set: set[str] = set()
+        for part in re.split(r"[,;，；\s]+", redo_props or ""):
+            part = part.strip()
+            if part:
+                redo_set.add(part)
+
         for i, prop in enumerate(props):
             name = prop.get("name", f"prop_{i+1}")
-            # Use the AI prompt from PropsAnalyzer if available
-            ai_prompt = prop.get("ai_prompt", "") or prop.get("prompt_en", "")
+            note = note_map.get(name, "")
+            # Use the AI prompt from PropsAnalyzer if available; a correction replaces it entirely
+            if note:
+                ai_prompt = note
+            else:
+                ai_prompt = prop.get("ai_prompt", "") or prop.get("prompt_en", "")
 
             if ai_prompt:
                 prompt = f"Product photography, pure white studio background, clean isolated {ai_prompt}, " \
@@ -201,7 +220,9 @@ class AFE_PropsImageGenerator:
             seed_i = seed + i * 100
             mine = user_refs.load_user_ref(project_name, "prop", name)
             mine_sig = tensor_sig(mine) if mine is not None else ""
-            sig = md5(prompt, seed_i, size, steps, "orig" if mine is not None else "krea", mine_sig)[:8]
+            # Include redo flag in signature so "重画" forces a fresh generation
+            redo_flag = "1" if name in redo_set else "0"
+            sig = md5(prompt, seed_i, size, steps, "orig" if mine is not None else "krea", mine_sig, redo_flag)[:8]
             path = os.path.join(props_dir, f"P{i + 1}_{sig}.png")
             logger.info("[AFE_PropsImageGenerator] Prop %d/%d: %s", i+1, len(props), name[:50])
 
