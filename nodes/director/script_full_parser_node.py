@@ -1692,7 +1692,12 @@ class AFE_ScriptFullParser:
         except Exception as exc:
             logger.warning("[AFE_ScriptFullParser] rule prompt failed, keeping the segment text: %s", exc)
             return prompts
-        return split_ruled_prompts(raw, len(prompts)) or prompts
+        ruled = split_ruled_prompts(raw, len(prompts)) or list(prompts)
+        # A reply that pastes the whole rules block onto a segment is not a prompt.
+        return [
+            segment if len(item) > len(segment) + 160 else item
+            for item, segment in zip(ruled, prompts)
+        ]
 
     # ── ComfyUI interface ─────────────────────────────────────────────────────
 
@@ -1875,14 +1880,17 @@ class AFE_ScriptFullParser:
                     f"shot_{batch_start_shot + offset:03d} "
                     + (f"{seconds:g}s" if seconds else "the duration written on its heading")
                 )
+        guide = section_guide(raw_script)
+        if explicit_plan:
             timing_line = (
                 "The screenplay already separates these shots. Return one shot per heading, "
                 "in this order: " + ", ".join(written) + ". "
                 "Do not split a heading and do not add shots. "
             )
-        guide = section_guide(raw_script)
-        if guide:
-            timing_line += guide
+            if guide:
+                timing_line += guide
+        elif guide:
+            timing_line = guide
         else:
             timing_line = (
                 f"(total {target_shot_count * seconds_per_shot}s at {seconds_per_shot}s each). "
