@@ -260,7 +260,11 @@ def test_numbered_script_stays_visible_when_duration_divides_to_another_count():
     import tempfile
     from ai_film_editor_nodes.nodes.director.script_analysis_session import AnalysisSessionStore
     from ai_film_editor_nodes.nodes.director.screenplay_source_units import film_shot_count
-    script = "### 镜头 001（3 秒）\n甲的手。\n\n### 镜头 002（2 秒）\n乙的手。\n"
+    from ai_film_editor_nodes.nodes.director.customer_board import job_script
+    # Trailing newline is stripped by job_script/compose, so use the stripped form
+    # everywhere so session signature and expected_signature always agree.
+    script_raw = "### 镜头 001（3 秒）\n甲的手。\n\n### 镜头 002（2 秒）\n乙的手。\n"
+    script = job_script({"script": script_raw})  # "…乙的手。" (no trailing \n)
     assert film_shot_count(script, 180, 5) == 2
     assert round(180 / 5) == 36
     with tempfile.TemporaryDirectory() as root:
