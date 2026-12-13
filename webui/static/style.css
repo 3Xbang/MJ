@@ -110,6 +110,8 @@ th { position: sticky; top: 0; background: #f8f9fc; z-index: 1; }
 .chip-pick input { position: static; opacity: 1; pointer-events: auto; }
 .chip-pick img { width: 28px; height: 28px; object-fit: cover; border-radius: 50%; background: #eee; }
 .chip-pick.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); font-weight: 650; }
+.add-inline { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; width: 100%; margin: 2px 0 6px; }
+.add-inline input[type=text] { flex: 1; min-width: 72px; padding: 5px 8px; font-size: 13px; }
 .place-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .place-row img { width: 56px; height: 32px; object-fit: cover; border-radius: 6px; background: #eee; }
 .place-row select { min-width: 0; flex: 1; }

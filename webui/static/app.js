@@ -671,6 +671,38 @@ function assetCatalog() {
     return {};
   }
 }
+function splitNames(text) {
+  return String(text || '').split(/[,，、]+/).map(item => item.trim()).filter(Boolean);
+}
+function addNamedAsset(kind, name, look) {
+  name = String(name || '').trim();
+  if (!name) return false;
+  look = String(look || '').trim();
+  const data = assetCatalog();
+  const added = (data[kind + '_added'] || []).filter(row => row.name !== name);
+  added.push({ name, look });
+  data[kind + '_added'] = added;
+  data[kind + '_removed'] = (data[kind + '_removed'] || []).filter(item => item !== name);
+  S.settings.asset_catalog = JSON.stringify(data);
+  if (look && kind === 'cast') S.castNotes[name] = look;
+  if (look && kind === 'scene') S.sceneNotes[name] = look;
+  if (look && kind === 'prop') S.propNotes[name] = look;
+  return true;
+}
+function tickShotAsset(kind, shotId, name) {
+  if (kind === 'cast') {
+    const shot = listedShots().find(x => x.id === shotId);
+    const cur = namesFor(S.shotCast, shotId, shot ? shot.chars : []);
+    if (!cur.includes(name)) S.shotCast[shotId] = [...cur, name];
+  } else if (kind === 'prop') {
+    const shot = listedShots().find(x => x.id === shotId);
+    const cur = namesFor(S.shotProps, shotId, shot ? shot.props : []);
+    if (!cur.includes(name)) S.shotProps[shotId] = [...cur, name];
+  } else if (kind === 'scene') {
+    const prev = S.shotPlace[shotId] || {};
+    S.shotPlace[shotId] = { name, view: prev.view || 1 };
+  }
+}
 function applyCatalog(kind, items) {
   const data = assetCatalog();
   const removed = new Set(data[kind + '_removed'] || []);
@@ -881,26 +913,72 @@ function shotAssetsChanged(shot) {
 function pickChip(kind, shotId, name, on, url) {
   return `<label class="chip-pick ${on ? 'on' : ''}"><input type="checkbox" data-shot-${kind}="${esc(shotId)}" data-name="${esc(name)}" ${on ? 'checked' : ''}>${url ? `<img src="${esc(url)}" alt="">` : ''}<span>${esc(name)}</span></label>`;
 }
+function shotAddRow(kind, shotId, namePlaceholder, lookPlaceholder) {
+  return `<div class="add-inline" data-asset-form="${kind}" data-shot="${esc(shotId)}">
+      <input type="text" data-asset-name placeholder="${esc(namePlaceholder)}">
+      <input type="text" data-asset-look placeholder="${esc(lookPlaceholder)}">
+      <button class="small" data-act="shot-asset-add" data-kind="${kind}" data-shot="${esc(shotId)}" ${S.run ? 'disabled' : ''}>添加</button>
+    </div>`;
+}
+function chipsFor(kind, shotId, selected, roster, thumbOf) {
+  const have = new Set(roster.map(item => item.name));
+  const extra = selected.filter(name => name && !have.has(name)).map(name => ({ name }));
+  return roster.concat(extra).map(item => pickChip(kind, shotId, item.name, selected.includes(item.name), thumbOf(item.name))).join('');
+}
+function missingShotPeople(shot) {
+  const refs = ((S.view.refs || {}).cast || {});
+  return namesFor(S.shotCast, shot.id, shot.chars).filter(name => !personThumb(name) && !refs[name]);
+}
+function missingShotProps(shot) {
+  const refs = ((S.view.refs || {}).prop || {});
+  return namesFor(S.shotProps, shot.id, shot.props).filter(name => !propThumb(name) && !refs[name]);
+}
+async function drawMissingAssets(shot) {
+  const people = missingShotPeople(shot);
+  const props = missingShotProps(shot);
+  if (people.length) {
+    const roster = rosterPeople();
+    people.forEach(name => {
+      const index = roster.findIndex(item => item.name === name) + 1;
+      if (index) S.redo.cast[index] = (S.redo.cast[index] || 0) + 1;
+    });
+    saveSettingsSoon();
+    await runStage(2, 'cast');
+    if (!S.dock || S.dock.kind === 'err') return false;
+  }
+  if (props.length) {
+    props.forEach(name => { S.redo.prop[name] = (S.redo.prop[name] || 0) + 1; });
+    saveSettingsSoon();
+    await runStage(2, 'prop');
+    if (!S.dock || S.dock.kind === 'err') return false;
+  }
+  return true;
+}
 function assetPicker(shot) {
   const people = namesFor(S.shotCast, shot.id, shot.chars);
   const props = namesFor(S.shotProps, shot.id, shot.props);
   const place = placeFor(shot);
-  const personChips = rosterPeople().map(p => pickChip('cast', shot.id, p.name, people.includes(p.name), personThumb(p.name))).join('');
-  const propChips = rosterProps().map(p => pickChip('prop', shot.id, p.name, props.includes(p.name), propThumb(p.name))).join('');
+  const personChips = chipsFor('cast', shot.id, people, rosterPeople(), personThumb);
+  const propChips = chipsFor('prop', shot.id, props, rosterProps(), propThumb);
   const placeOpts = rosterPlaces().map(p => opt(p.name, p.name, place.name)).join('');
   const viewOpts = VIEWS.map(([, label], i) => opt(i + 1, label, place.view || 1)).join('');
   const stale = shotAssetsChanged(shot);
   const thumb = placeThumb(place.name, place.view);
+  const missing = missingShotPeople(shot).length + missingShotProps(shot).length;
   return `<div class="asset-pick">
       <div class="lab">这一镜的人物</div>
-      <div class="picks">${personChips || '<span class="mini">还没有人物。先在素材里添加。</span>'}</div>
+      <div class="picks">${personChips}</div>
+      ${shotAddRow('cast', shot.id, '添加人物，可多个', '外貌，可空')}
       <div class="lab">这一镜的道具</div>
-      <div class="picks">${propChips || '<span class="mini">还没有道具。先在素材里添加。</span>'}</div>
+      <div class="picks">${propChips}</div>
+      ${shotAddRow('prop', shot.id, '添加道具，可多个', '样子，可空')}
       <div class="lab">这一镜的背景</div>
       <div class="place-row">${thumb ? `<img src="${esc(thumb)}" alt="">` : ''}
         <select data-shot-place="${esc(shot.id)}">${placeOpts}</select>
         <select data-shot-view="${esc(shot.id)}">${viewOpts}</select>
       </div>
+      ${shotAddRow('scene', shot.id, '添加场地', '什么样的地方，可空')}
+      ${missing ? '<p class="warn-mini">新加的人物或道具还没有图。点重做时会先画这些图，再画这一镜。</p>' : ''}
       ${stale ? '<p class="warn-mini">人物、道具或背景换过了。请先重画这一镜的首帧，视频才会用上这些图。</p>' : ''}
     </div>`;
 }
@@ -912,7 +990,7 @@ function renderStep3() {
   let result = '';
   if (shots.length) {
     result = `<h3 style="margin:18px 0 0">首帧（${shots.length} 个）</h3>
-      <div class="note">每一镜自己选人物、道具和背景。改完只重画这一张，其他分镜不动。</div>
+      <div class="note">每一镜自己选人物、道具和背景，也可以直接添加。改完只重画这一张，其他分镜不动。</div>
       <div class="shots">${shots.map(x => {
         const vars = (v.kf_images || []).filter(m => m.shot === x.id);
         const cur = S.sel.kf[x.id] || (vars.find(m => m.chosen) || {}).variant || 1;
@@ -941,7 +1019,7 @@ function renderStep4() {
   let result = '';
   if (shots.length) {
     result = `<h3 style="margin:18px 0 0">分镜视频（${shots.length} 个）</h3>
-      <div class="note">每一镜自己选人物、道具和背景。改完点「按这些资产重做」，先重画这一镜首帧，再出这一镜视频。其他镜头不动。</div>
+      <div class="note">每一镜自己选人物、道具和背景，也可以直接添加。新加的还没有图时，点「按这些资产重做」会先画这些图，再画这一镜。其他镜头不动。</div>
       <div class="shots">${shots.map(x => {
         const clip = v.clips[x.id];
         const frame = v.keyframes[x.id];
@@ -1021,21 +1099,16 @@ document.addEventListener('click', async ev => {
     if (!loaded) return;
     return showOk(`已移除「${name}」的参考图。点「现在更新」让它生效。`);
   }
-  if (act === 'asset-add') {
+  if (act === 'asset-add' || act === 'shot-asset-add') {
     const kind = el.dataset.kind;
     const box = el.closest('[data-asset-form]');
-    const name = (box?.querySelector('[data-asset-name]')?.value || '').trim();
     const look = (box?.querySelector('[data-asset-look]')?.value || '').trim();
-    if (!name) return;
-    const data = assetCatalog();
-    const added = (data[kind + '_added'] || []).filter(row => row.name !== name);
-    added.push({ name, look });
-    data[kind + '_added'] = added;
-    data[kind + '_removed'] = (data[kind + '_removed'] || []).filter(item => item !== name);
-    S.settings.asset_catalog = JSON.stringify(data);
-    if (look && kind === 'cast') S.castNotes[name] = look;
-    if (look && kind === 'scene') S.sceneNotes[name] = look;
-    if (look && kind === 'prop') S.propNotes[name] = look;
+    const names = splitNames(box?.querySelector('[data-asset-name]')?.value);
+    if (!names.length) return;
+    names.forEach(name => {
+      addNamedAsset(kind, name, look);
+      if (act === 'shot-asset-add' && el.dataset.shot) tickShotAsset(kind, el.dataset.shot, name);
+    });
     saveSettingsSoon();
     return render();
   }
@@ -1089,6 +1162,8 @@ document.addEventListener('click', async ev => {
       const v = box.value.trim();
       if (v) S.notes[k] = v; else delete S.notes[k];
     }
+    const shot = listedShots().find(x => x.id === k);
+    if (shot && !(await drawMissingAssets(shot))) return;
     S.redo.kf[k] = (S.redo.kf[k] || 0) + 1; saveSettingsSoon(); return runStage(3, 'kf', k);
   }
   if (act === 'redo-video') {
@@ -1096,6 +1171,7 @@ document.addEventListener('click', async ev => {
     const shot = listedShots().find(x => x.id === k);
     S.redo.video[k] = (S.redo.video[k] || 0) + 1;
     saveSettingsSoon();
+    if (shot && !(await drawMissingAssets(shot))) return;
     if (shot && (shotAssetsChanged(shot) || !(S.view.keyframes || {})[k])) {
       S.redo.kf[k] = (S.redo.kf[k] || 0) + 1;
       saveSettingsSoon();
@@ -1199,6 +1275,16 @@ document.addEventListener('input', ev => {
     syncToSettings();
     saveSettingsSoon();
   }
+});
+
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter') return;
+  if (ev.target.tagName === 'TEXTAREA') return;
+  const box = ev.target.closest('[data-asset-form]');
+  const btn = box && box.querySelector('[data-act="shot-asset-add"], [data-act="asset-add"]');
+  if (!btn || btn.disabled) return;
+  ev.preventDefault();
+  btn.click();
 });
 
 $('#projOpen').addEventListener('click', () => {
