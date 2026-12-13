@@ -25,6 +25,7 @@ import torch
 from ai_film_editor_nodes.nodes.analyzer.scene_image_generator_node import (
     _generate_scene_image, _load_models,
 )
+from ai_film_editor_nodes.nodes.director.cast_names import person_name
 from ai_film_editor_nodes.nodes.video import user_refs
 from ai_film_editor_nodes.nodes.video._common import (
     auto_all_input, check_interrupt, clamp, closed_result, fit_to_canvas, gate_input, gate_is_open,
@@ -54,7 +55,7 @@ def parse_gender_choices(text: str) -> dict[str, str]:
         key, val = split_pair(item)
         kind = _GENDER_WORDS.get(str(val or "").strip().lower())
         if key and kind:
-            out[key] = kind
+            out[person_name(key)] = kind
     return out
 
 
@@ -79,7 +80,7 @@ def parse_cast_notes(text: str) -> dict[str, str]:
         match = re.match(r"^(.+?)\s*[:=：]\s*(.+)$", line)
         if not match:
             continue
-        name = match.group(1).strip()
+        name = person_name(match.group(1).strip())
         note = " ".join(match.group(2).split())
         if name and note:
             out[name] = note

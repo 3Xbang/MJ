@@ -17,6 +17,7 @@ from ai_film_editor_nodes.lib.utils.logger import get_logger
 from ai_film_editor_nodes.nodes.video.shot_prompt_contract import normalize_shot
 from ai_film_editor_nodes.nodes.director.scene_places import assign_listed_places, listed_places
 from ai_film_editor_nodes.nodes.director.screenplay_sections import section_guide, split_sections
+from ai_film_editor_nodes.nodes.director.cast_names import apply_people
 from ai_film_editor_nodes.nodes.director.customer_board import (
     board_for_script, rules_clause, split_customer_board, split_ruled_prompts,
 )
@@ -2467,6 +2468,7 @@ class AFE_ScriptFullParser:
         source_manifest.sort(key=lambda item: int(re.search(r"(\d+)$", item["source_block_id"]).group(1)))
         for order, item in enumerate(source_manifest):
             item["order"] = order
+        cast_list, full_shots = apply_people(cast_list, full_shots, raw_script)
         analysis_payload = {
             "schema_version": "afe-analysis-v1",
             "analysis_status": "partial" if batch_mode else "complete",

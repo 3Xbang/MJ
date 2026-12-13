@@ -435,6 +435,39 @@ def test_empty_source_plan_is_rejected_before_any_batch_is_claimable():
             raise AssertionError("an empty source batch must not be published")
 
 
+def _explicit(text):
+    return [{"scene_id": "scene_001", "source_blocks": [{
+        "source_block_id": "block_001", "scene_occurrence_id": "occurrence_001",
+        "section_type": "location_scene", "source_text": text,
+    }]}]
+
+
+def test_editing_one_shot_keeps_the_other_finished_shot():
+    original = "### 镜头001（5秒）\n动作一。\n\n### 镜头002（5秒）\n动作二。"
+    edited = "### 镜头001（5秒）\n动作一。\n\n### 镜头002（5秒）\n动作改了。"
+    with tempfile.TemporaryDirectory() as root:
+        store = AnalysisSessionStore(root, batch_size=1)
+        store.create(original, 2, 5, _explicit(original))
+        for _ in range(2):
+            batch = store.claim_next()
+            store.commit_batch(batch["batch_index"], result_for(store, batch))
+        same = store.ensure(
+            script=original, target_shot_count=2, seconds_per_shot=5,
+            scene_map=_explicit(original),
+        )
+        assert same["analysis_status"] == "complete"
+        assert len(same["parsed_shots"]) == 2
+        fresh = store.ensure(
+            script=edited, target_shot_count=2, seconds_per_shot=5,
+            scene_map=_explicit(edited),
+        )
+        assert fresh["batches"][0]["status"] == "completed"
+        assert fresh["batches"][1]["status"] == "pending"
+        assert [shot["shot_id"] for shot in fresh["parsed_shots"]] == ["shot_001"]
+        assert fresh["changed_shot_ids"] == ["shot_002"]
+        assert "动作一" in fresh["parsed_shots"][0]["source_shot_text"]
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

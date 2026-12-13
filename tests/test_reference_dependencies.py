@@ -117,12 +117,13 @@ def test_an_uploaded_prop_without_a_note_stays_the_picture():
     assert manifest[0]["source"] == "uploaded"
 
 
-def test_a_prop_note_without_a_photo_keeps_the_original_description():
+def test_a_prop_note_replaces_the_old_description():
     prompt = props_image_generator_node.prop_text_prompt("佛珠", "brown prayer beads", "深褐色圆形，108颗")
-    assert "brown prayer beads" in prompt and "108颗" in prompt
+    assert "108颗" in prompt
+    assert "brown prayer beads" not in prompt
     plain = props_image_generator_node.prop_text_prompt("佛珠", "brown prayer beads", "")
     assert plain.startswith("Product photography, pure white studio background, clean isolated brown prayer beads,")
-    assert "correction" not in plain
+    assert "108颗" not in plain
 
 
 def test_uploaded_scene_reference_is_processed_as_an_empty_scene_for_every_view():

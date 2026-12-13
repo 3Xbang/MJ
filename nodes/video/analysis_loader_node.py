@@ -11,7 +11,22 @@ from __future__ import annotations
 import json
 import os
 
+from ai_film_editor_nodes.nodes.director.cast_names import apply_people
+from ai_film_editor_nodes.nodes.director.customer_board import job_script
 from ai_film_editor_nodes.nodes.video._common import project_dir
+
+
+def _people_for_project(analysis_file: str, cast: list, shots: list) -> tuple[list, list]:
+    """Fold roster codes using the script saved beside this analysis."""
+    script = ""
+    state_path = os.path.join(os.path.dirname(analysis_file), "ui_state.json")
+    try:
+        with open(state_path, encoding="utf-8") as handle:
+            settings = (json.load(handle) or {}).get("settings") or {}
+        script = job_script(settings)
+    except (OSError, ValueError, TypeError):
+        script = ""
+    return apply_people(cast, shots, script)
 
 
 def _validate_complete_analysis(data: dict) -> None:
@@ -107,4 +122,5 @@ class AFE_AnalysisLoader:
             data = json.load(f)
         _validate_complete_analysis(data)
         shots, cast = data["shots"], data.get("cast", [])
+        cast, shots = _people_for_project(p, cast, shots)
         return (shots, cast, f"已载入分析结果：{len(shots)} 个分镜，{len(cast)} 个角色")

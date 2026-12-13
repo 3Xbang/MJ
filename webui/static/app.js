@@ -601,9 +601,15 @@ function renderStep1() {
       <div class="field"><label>每个分镜（秒）</label><input type="number" min="5" max="60" data-set="seconds_per_shot" data-type="int" value="${esc(s.seconds_per_shot)}"></div>
       ${runBtn(1)}
     </div>
-    <div class="note">剧情、拍摄、场景、道具分开认。镜号和时长只写在一栏里。写成「镜 44」或「第 44 段」的，镜号照那一行，这一行上的秒数就是这一镜的时长。P-01、动作、画面这种镜头卡也按卡片来。人物表、场次表、经营规则和片头说明只作背景。没有写好的镜头时，才用总时长和每镜秒数来切。</div>
+    <div class="note">剧情、拍摄、场景、道具分开认。镜号和时长只写在一栏里。写成「镜 44」或「第 44 段」的，镜号照那一行，这一行上的秒数就是这一镜的时长。P-01、动作、画面这种镜头卡也按卡片来。人物表、场次表、经营规则和片头说明只作背景。没有写好的镜头时，才用总时长和每镜秒数来切。改某一镜的正文后再分析，只重做这一镜。没改的镜头、角色和道具都留着。</div>
     ${result}
     `);
+}
+
+function castNote(name) {
+  if (S.castNotes[name]) return S.castNotes[name];
+  const coded = Object.keys(S.castNotes).find(key => key.replace(/^(?:编号\s*)?R\d+\s*/, '') === name);
+  return coded ? S.castNotes[coded] : '';
 }
 
 /* step 2 ─ assets */
@@ -623,12 +629,13 @@ function renderStep2() {
     const cast = (a.cast || []).map((c, j) => {
       const imgs = (v.cast_images || []).filter(x => x.char === j + 1);
       const cur = S.sel.cast[j + 1] || (imgs.find(x => x.chosen) || {}).variant || 1;
-      return `<div class="group"><h3>角色：${esc(c.name)} ${genderSelect(c.name, c.gender)} <label class="cast-note">修改意见<textarea data-cast-note="${esc(c.name)}" rows="2" placeholder="例如：成年女人，黑发扎在脑后，浅米色开衫，卡其百褶裙">${esc(S.castNotes[c.name] || '')}</textarea></label> <button class="small" data-act="redo-cast" data-char="${j + 1}" ${S.run ? 'disabled' : ''}>🔄 不满意，重画这个角色</button></h3>
+      const shown = castNote(c.name) || c.look || '';
+      return `<div class="group"><h3>角色：${esc(c.name)} ${genderSelect(c.name, c.gender)} <label class="cast-note">外貌，改完只重画这一个<textarea data-cast-note="${esc(c.name)}" rows="2" placeholder="例如：成年女人，黑发扎在脑后，浅米色开衫，卡其百褶裙">${esc(shown)}</textarea></label> <button class="small" data-act="redo-cast" data-char="${j + 1}" ${S.run ? 'disabled' : ''}>🔄 重画这个角色</button></h3>
         <div class="gallery">${imgs.map(x => `<label class="pick ${cur === x.variant ? 'on' : ''}"><input type="radio" name="cast${j}" data-sel="cast" data-id="${j + 1}" data-val="${x.variant}" ${cur === x.variant ? 'checked' : ''}>
           <img src="${esc(x.url)}" loading="lazy"><div class="cap">${x.source === 'upload' ? '你的原图' : '版本 ' + x.variant}</div></label>`).join('')}</div></div>`;
     }).join('');
     const props = (as.props_images || []).length ? `<div class="group"><h3>道具白底图</h3>
-      <div class="note">每一件都可以上传参考图，再写下修改意见。点「重画」只改这一件：有参考图时按那张图来改，没有参考图时把这句话加在原来的道具描述上。场景和角色不动。</div>
+      <div class="note">每一件都可以上传参考图，再写下要画的样子。点「重画」只改这一件：有参考图时按那张图来改，没有参考图时用这句话替换原来的描述。场景和角色不动。</div>
       <div class="gallery">${as.props_images.map(p => {
         const ref = ((S.view.refs || {}).prop || {})[p.name] || '';
         return `<div class="pick prop-pick" data-prop-name="${esc(p.name)}">
@@ -641,7 +648,7 @@ function renderStep2() {
       </div>`;
       }).join('')}</div></div>` : '';
     result = `<h3 style="margin:18px 0 0">请挑选</h3>
-      <div class="note">点图片即可选用。角色有原图时，重画以原图的脸、头发和衣服为准，修改意见是在原图上再改的那一句。场景可以单独画：上面每一行的「画这个场景」只画这一处的三张图，角色和道具保持不动。选好后直接进入第 ③ 步。</div>
+      <div class="note">点图片即可选用。编号写成 R3 胖叔的，和胖叔是同一个人。外貌框里的话就是要画的样子，改完只重画这一个。角色有原图时，重画以原图的脸、头发和衣服为准，这句话是在原图上再改的那一句。场景可以单独画：上面每一行的「画这个场景」只画这一处的三张图，角色和道具保持不动。选好后直接进入第 ③ 步。</div>
       ${scenes}${cast}${props}`;
   }
   return card(2, '素材：场景、角色、道具', `

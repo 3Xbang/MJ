@@ -105,6 +105,98 @@ def _batch_source_hash(ranges: list[dict]) -> str:
     return _source_manifest_hash(ranges)
 
 
+def _norm_source(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _unit_text_index(manifest: list | None) -> dict:
+    index = {}
+    for item in manifest or []:
+        block = str(item.get("source_block_id") or "")
+        for unit in item.get("units") or []:
+            index[(block, str(unit.get("unit_id") or ""))] = unit
+    return index
+
+
+def _shot_source_key(shot: dict, unit_index: dict) -> str:
+    block = str(shot.get("source_block_id") or "")
+    unit_ids = [str(unit) for unit in (shot.get("source_unit_ids") or [])]
+    if block and unit_ids:
+        parts = []
+        for unit_id in unit_ids:
+            unit = unit_index.get((block, unit_id))
+            if unit is None:
+                parts = []
+                break
+            parts.append(str(unit.get("text") or ""))
+        if parts:
+            return _norm_source("\n".join(parts))
+    return _norm_source(shot.get("source_shot_text") or shot.get("source_text") or "")
+
+
+def _batch_entries(batch: dict) -> list[tuple[str, str, str]]:
+    entries = []
+    for item in batch.get("source_unit_ranges") or []:
+        block = str(item.get("source_block_id") or "")
+        units = {str(unit.get("unit_id") or ""): unit for unit in item.get("units") or []}
+        for unit_id in item.get("unit_ids") or []:
+            unit = units.get(str(unit_id)) or {}
+            entries.append((block, str(unit_id), str(unit.get("text") or "")))
+    return entries
+
+
+def _retarget_shot(shot: dict, shot_id: str, block: str, unit_ids: list[str],
+                   text: str, manifest_item: dict | None) -> dict:
+    copied = deepcopy(shot)
+    copied["shot_id"] = shot_id
+    copied["source_block_id"] = block
+    copied["source_unit_ids"] = list(unit_ids)
+    copied["source_shot_text"] = text
+    copied["source_text"] = text
+    if manifest_item:
+        for key in ("scene_id", "scene_occurrence_id", "section_type"):
+            if manifest_item.get(key):
+                copied[key] = manifest_item[key]
+    return copied
+
+
+def _match_batch(batch: dict, pool: dict, by_block: dict) -> list[dict]:
+    """Return retargeted shots when this batch's source text is already finished."""
+    entries = _batch_entries(batch)
+    if not entries:
+        return []
+    blocks = {block for block, _, _ in entries}
+    if len(blocks) != 1:
+        return []
+    expected = int(batch["shot_end"]) - int(batch["shot_start"]) + 1
+    block = entries[0][0]
+    manifest_item = by_block.get(block)
+    if expected == 1:
+        text = "\n".join(item[2] for item in entries)
+        key = _norm_source(text)
+        bucket = pool.get(key) or []
+        if not key or not bucket:
+            return []
+        old = bucket.pop(0)
+        return [_retarget_shot(
+            old, f"shot_{int(batch['shot_start']):03d}", block,
+            [item[1] for item in entries], text, manifest_item,
+        )]
+    if len(entries) != expected:
+        return []
+    keys = [_norm_source(text) for _, _, text in entries]
+    if any(not key or len(pool.get(key) or []) < keys.count(key) for key in keys):
+        return []
+    copied = []
+    for offset, ((_, unit_id, text), key) in enumerate(zip(entries, keys)):
+        old = pool[key].pop(0)
+        number = int(batch["shot_start"]) + offset
+        copied.append(_retarget_shot(
+            old, f"shot_{number:03d}", block, [unit_id], text, manifest_item,
+        ))
+    return copied
+
+
 class AnalysisSessionStore:
     """A small JSON repository with atomic session and batch-result writes."""
 
@@ -292,9 +384,66 @@ class AnalysisSessionStore:
             # A finished analysis is left as-is.
             stored = int(state.get("batch_size") or self.batch_size)
             if state.get("analysis_status") != "complete" and stored != int(self.batch_size):
-                return self.create(**kwargs)
+                return self._replace_keeping_shots(state, **kwargs)
             return state
-        return self.create(**kwargs)
+        return self._replace_keeping_shots(state, **kwargs)
+
+    def _replace_keeping_shots(self, previous: dict | None, **kwargs) -> dict:
+        """Start the new script, but keep every finished shot whose text did not change."""
+        fresh = self.create(**kwargs)
+        if previous and previous.get("parsed_shots"):
+            fresh = self._reuse_unchanged_shots(previous, fresh)
+            self.save(fresh)
+        return fresh
+
+    def _reuse_unchanged_shots(self, previous: dict, fresh: dict) -> dict:
+        """Copy a finished shot onto the new batch that still has the same source text.
+
+        One changed card stays pending. Shots the customer did not touch stay
+        completed, with their new source-unit ids, so only that card is analyzed again.
+        """
+        pool: dict[str, list] = {}
+        old_units = _unit_text_index(previous.get("source_manifest"))
+        for shot in sorted(previous.get("parsed_shots") or [], key=lambda item: str(item.get("shot_id") or "")):
+            key = _shot_source_key(shot, old_units)
+            if key:
+                pool.setdefault(key, []).append(shot)
+        by_block = {
+            str(item.get("source_block_id")): item
+            for item in fresh.get("source_manifest") or []
+        }
+        reused = []
+        completed = []
+        for batch in fresh.get("batches") or []:
+            if batch.get("status") == "failed":
+                continue
+            copied = _match_batch(batch, pool, by_block)
+            if not copied:
+                continue
+            batch["status"] = "completed"
+            batch["error"] = None
+            completed.append(int(batch["batch_index"]))
+            reused.extend(copied)
+        fresh["parsed_shots"] = sorted(reused, key=lambda item: str(item.get("shot_id") or ""))
+        fresh["cast"] = deepcopy(previous.get("cast") or [])
+        fresh["completed_batches"] = sorted(set(completed))
+        fresh["failed_batches"] = [
+            int(batch["batch_index"]) for batch in fresh["batches"] if batch.get("status") == "failed"
+        ]
+        fresh["reused_shot_ids"] = [shot["shot_id"] for shot in fresh["parsed_shots"]]
+        fresh["changed_shot_ids"] = [
+            f"shot_{number:03d}"
+            for batch in fresh["batches"]
+            if batch.get("status") != "completed"
+            for number in range(int(batch["shot_start"]), int(batch["shot_end"]) + 1)
+        ]
+        fresh["analysis_status"] = (
+            "complete" if fresh["completed_batches"] and len(fresh["completed_batches"]) == len(fresh["batches"])
+            else "partial"
+        )
+        fresh["current_batch"] = None
+        fresh["current_prompt_id"] = None
+        return fresh
 
     def _touch(self, state):
         state["updated_at"] = time.time()

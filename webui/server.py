@@ -26,6 +26,7 @@ from ai_film_editor_nodes.webui import graphs
 from ai_film_editor_nodes.nodes.director.script_analysis_session import (
     AnalysisSessionStore, DEFAULT_BATCH_SIZE, script_signature,
 )
+from ai_film_editor_nodes.nodes.director.cast_names import apply_people, person_name, roster_map
 from ai_film_editor_nodes.nodes.director.customer_board import job_script
 from ai_film_editor_nodes.nodes.director.scene_places import (
     assign_listed_places, listed_places, scene_records,
@@ -219,6 +220,58 @@ def _validate_analysis_payload(analysis: dict) -> None:
         )
 
 
+def _shot_media_name(filename: str, shot_id: str) -> bool:
+    stem = filename.rsplit(".", 1)[0]
+    return stem == shot_id or stem.startswith(shot_id + "_")
+
+
+def _drop_shot_media(project_path: str, shot_ids: set[str]) -> None:
+    """Remove the keyframe and clip of a shot whose text changed."""
+    if not shot_ids:
+        return
+    for folder in ("keyframes", "clips"):
+        directory = os.path.join(project_path, folder)
+        if not os.path.isdir(directory):
+            continue
+        for name in os.listdir(directory):
+            if any(_shot_media_name(name, shot_id) for shot_id in shot_ids):
+                try:
+                    os.remove(os.path.join(directory, name))
+                except OSError:
+                    continue
+
+
+def _keep_unchanged_pictures(state: dict, project_path: str, session: dict) -> None:
+    """A new analysis drops only the pictures of shots whose text changed.
+
+    Character and prop pictures stay. The first analysis of a project still
+    clears everything, because nothing has been reused yet.
+    """
+    if "reused_shot_ids" not in (session or {}):
+        for key in ("2", "3", "4", "5"):
+            state.get("done", {}).pop(key, None)
+        state.pop("assets", None)
+        state.pop("cast_manifest", None)
+        state.pop("kf_manifest", None)
+        state.pop("movie", None)
+        return
+    changed = {str(shot_id) for shot_id in (session.get("changed_shot_ids") or [])}
+    if not changed:
+        return
+    _drop_shot_media(project_path, changed)
+    kept = [
+        item for item in (state.get("kf_manifest") or [])
+        if str(item.get("shot") or "") not in changed
+    ]
+    if kept:
+        state["kf_manifest"] = kept
+    else:
+        state.pop("kf_manifest", None)
+    state.pop("movie", None)
+    for key in ("3", "4", "5"):
+        state.get("done", {}).pop(key, None)
+
+
 def stage_part(stage: int, requested) -> str:
     """Keep a single-card redo from being widened into a full step."""
     requested = requested if requested in {"cast", "scene", "prop", "kf"} else "all"
@@ -387,13 +440,16 @@ class Api:
         return AnalysisSessionStore(os.path.join(project_path, "analysis_session"), DEFAULT_BATCH_SIZE)
 
     def _assembled_analysis(self, session: dict) -> dict:
+        cast, shots = apply_people(
+            session.get("cast", []), session.get("parsed_shots", []), session.get("script") or "",
+        )
         analysis = {
             "schema_version": "afe-analysis-v1", "analysis_status": "complete",
             "session_signature": session["script_signature"],
             "expected_shot_count": session["target_shot_count"],
             "source_manifest": [{k: v for k, v in item.items() if k != "source_text"}
                                 for item in session["source_manifest"]],
-            "shots": link_shots(session["parsed_shots"]), "cast": session.get("cast", []),
+            "shots": link_shots(shots), "cast": cast,
         }
         _validate_analysis_payload(analysis)
         return analysis
@@ -558,6 +614,11 @@ class Api:
         elif analysis and analysis.get("session_signature"):
             analysis_current = analysis.get("session_signature") == expected_signature
         current_analysis = analysis if analysis_current else None
+        if current_analysis:
+            cast, shots = apply_people(
+                current_analysis.get("cast") or [], current_analysis.get("shots") or [], script,
+            )
+            current_analysis = dict(current_analysis, cast=cast, shots=shots)
         stale_analysis = bool(analysis) and not analysis_current
         place_scenes = self._places_from_scene_box(pp, st, session, store, analysis, script, settings) if analysis_current else None
         scenes = place_scenes if place_scenes is not None else (st.get("scenes", []) if analysis_current else [])
@@ -619,6 +680,20 @@ class Api:
         if analysis_current and st.get("movie") and os.path.exists(os.path.join(pp, st["movie"])):
             view["movie"] = {"file": st["movie"], "url": file_url(pname, st["movie"], pp)}
         return view
+
+    def _cast_images_for_people(self, name: str, manifest: list, cast: list, script: str) -> list:
+        """Show a roster-code picture on that person's card."""
+        images = self.cast_images(name, manifest)
+        roster = roster_map(script)
+        index = {person.get("name"): position + 1 for position, person in enumerate(cast or [])}
+        remapped = []
+        for image in images:
+            person = person_name(image.get("name") or "", roster)
+            slot = index.get(person)
+            if not slot:
+                continue
+            remapped.append(dict(image, char=slot, name=person))
+        return remapped
 
     def cast_images(self, name: str, manifest: list) -> list:
         pp, pname = self.project_path(name), safe_project_name(name)
@@ -742,7 +817,11 @@ class Api:
         view = self.project_view(request.query.get("name", "afe_project"))
         st = self.state(self.project_path(view["project"]))
         if view.get("has_analysis"):
-            view["cast_images"] = self.cast_images(view["project"], st.get("cast_manifest", []))
+            view["cast_images"] = self._cast_images_for_people(
+                view["project"], st.get("cast_manifest", []),
+                (view.get("analysis") or {}).get("cast") or [],
+                job_script((st.get("settings") or {})),
+            )
             view["kf_images"] = self.cast_images(view["project"], st.get("kf_manifest", []))
         else:
             view["cast_images"], view["kf_images"] = [], []
@@ -1131,9 +1210,7 @@ class Api:
         if stage == 1:
             write_json(os.path.join(pp, "analysis.json"), res["analysis"])
             st["scenes"], st["props"], st["reports"] = res["scenes"], res["props"], res["reports"]
-            for k in ("2", "3", "4", "5"):          # a new analysis invalidates everything after it
-                st["done"].pop(k, None)
-            st.pop("assets", None); st.pop("cast_manifest", None); st.pop("kf_manifest", None); st.pop("movie", None)
+            _keep_unchanged_pictures(st, pp, session)
         elif stage == 2:
             if part == "prop":
                 assets = dict(st.get("assets") or {})

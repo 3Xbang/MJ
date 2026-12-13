@@ -68,19 +68,12 @@ def parse_prop_redo(text: str) -> dict[str, int]:
 
 
 def prop_text_prompt(name: str, description: str, note: str) -> str:
-    """White-background product sentence. A note is added on top, like a keyframe revision."""
-    body = (description or "").strip() or name
-    prompt = (
+    """White-background product sentence. A note replaces the old description."""
+    note = " ".join(str(note or "").split())
+    body = note or (description or "").strip() or name
+    return (
         f"Product photography, pure white studio background, clean isolated {body}, "
         "no shadows, no environment, no people, studio lighting, 8k"
-    )
-    note = " ".join(str(note or "").split())
-    if not note:
-        return prompt
-    return (
-        prompt
-        + " Apply this correction exactly, and ignore any earlier description that conflicts with it: "
-        + note
     )
 
 
