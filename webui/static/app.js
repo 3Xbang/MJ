@@ -386,8 +386,8 @@ function staleList() {
   const refsChanged = k => u[k] && 'refs' in u[k] && (u[k].refs || '') !== (v.ref_sig || '');
   if (d['2'] && refsChanged('2'))
     out.push({ stage: 2, text: '你上传或更换了参考图，场景和角色需要按新的参考图重画（没变的不会重画）。' });
-  if (d['3'] && (refsChanged('3') || changedSince(['cast_picks', 'cast_redo', 'scene_redo', 'scene_view_picks', 'kf_picks', 'kf_variants', 'shot_links'], u['3'])))
-    out.push({ stage: 3, text: '你更换了参考图、角色、场景、首帧或衔接提示词。首帧需要更新（只会重画受影响的分镜）。' });
+  if (d['3'] && (refsChanged('3') || changedSince(['cast_picks', 'cast_redo', 'scene_redo', 'scene_view_picks', 'props_redo', 'kf_picks', 'kf_variants', 'shot_links'], u['3'])))
+    out.push({ stage: 3, text: '角色、场景或道具换过了。请先更新首帧，视频才会用上这些图。没换到的镜头会沿用原来的首帧。' });
   if (d['4'] && (Number(d['3']) > Number(d['4']) || changedSince(['video_redo', 'long_takes', 'shot_links'], u['4'])))
     out.push({ stage: 4, text: '首帧、时长或衔接提示词有变化，视频需要更新（只会重新渲染受影响的分镜）。' });
   if (d['5'] && (Number(d['4']) > Number(d['5']) || changedSince(['skip_shots'], u['5'])))
@@ -397,7 +397,7 @@ function staleList() {
 
 function renderSide() {
   const v = S.view, a = v.analysis, as = v.assets;
-  let h = '<div class="side-card"><h3>这条片在用的图</h3><p class="mini">首帧和视频用的是这里的场景和人物。在左边点另一张，这里马上跟着变。</p>';
+  let h = '<div class="side-card"><h3>这条片在用的图</h3><p class="mini">首帧用这里选中的场景、人物和道具来画。视频只动这张首帧，所以用的就是这些图。</p>';
   if (a && as) {
     h += '<h4>场景地点参考</h4>';
     (a.scenes || []).forEach((sc, i) => {
@@ -737,7 +737,7 @@ function renderStep3() {
       }).join('')}</div>`;
   }
   return card(3, '首帧：每个分镜的第一帧', `
-    <p class="help">用场景图和角色形象，为每个分镜合成第一帧画面，保证人物长相和场景前后一致。</p>
+    <p class="help">用你选中的场景图、角色形象和道具图，为每个分镜画第一帧。后面的视频只动这张图，所以人物、地点和道具都从这里带进去。</p>
     <div class="row">
       <div class="field"><label>每个分镜画几个版本</label><select data-set="kf_variants" data-type="int">${[1, 2, 3].map(n => opt(n, n + ' 个', s.kf_variants)).join('')}</select></div>
       ${runBtn(3)}
@@ -761,7 +761,7 @@ function renderStep4() {
         </div></div>`).join('')}</div>`;
   }
   return card(4, '视频：H3 导演台', `
-    <p class="help">每个镜头用首帧生成画面，声音和画面一起出。同一机位从上一镜的最后一帧接着画，换机位用这一镜的首帧开口。一镜超过约 15 秒时，后一段也接在这一镜自己的最后一帧上。画布是竖屏 768×1344。可以随时点底部的「取消」，已做好的不会丢。</p>
+    <p class="help">每个镜头从首帧开始生成画面，声音和画面一起出。首帧里已经画进了你选中的角色、场景和道具，所以视频用的就是这些资产。这些图换过之后，要先更新首帧，再出这一镜的视频。同一机位从上一镜的最后一帧接着画，换机位用这一镜的首帧开口。画布是竖屏 768×1344。可以随时点底部的「取消」，已做好的不会丢。</p>
     <div class="row">
       <label class="switch"><input type="checkbox" data-set="fast" data-type="bool" ${s.fast ? 'checked' : ''}> 快速模式（8 步，先看动作）</label>
       ${runBtn(4)}

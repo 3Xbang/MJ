@@ -31,6 +31,7 @@ from ai_film_editor_nodes.nodes.generation.character_card_9views_node import (
     QWEN_TURBO_SIGMAS, _load_models,
 )
 from ai_film_editor_nodes.nodes.video import user_refs
+from ai_film_editor_nodes.nodes.video.asset_stamp import write_stamp
 from ai_film_editor_nodes.nodes.video._common import (
     align_batch, auto_all_input, call, check_interrupt, clamp, closed_result, files_differ,
     fit_to_canvas, gate_input, gate_is_open, get_node, get_shots, label_image, load_png, make_progress, md5,
@@ -258,6 +259,10 @@ class AFE_ShotKeyframeGenerator:
                 "props_manifest": ("STRING", {
                     "multiline": True,
                     "tooltip": "Stable prop asset manifest from AFE_PropsImageGenerator."}),
+                "asset_stamp": ("STRING", {
+                    "default": "",
+                    "tooltip": "当前选中的角色、场景和道具。首帧记下它，视频才知道这张图用的是哪一套资产。",
+                }),
                 "auto_all": auto_all_input(),
             },
         }
@@ -272,7 +277,8 @@ class AFE_ShotKeyframeGenerator:
                  render_style, max_shots=0, overwrite=False, resolution=1024, seed=42,
                  variants_per_shot=1, picks="", link_prompts="", redo_shots="", scene_view_picks="", approved=False,
                  scene_images_medium=None, scene_images_atmosphere=None, props_images=None,
-                 props_manifest="", auto_all=False, only_listed=False, only_shot="", edit_notes=""):
+                 props_manifest="", auto_all=False, only_listed=False, only_shot="", edit_notes="",
+                 asset_stamp=""):
         if not gate_is_open(approved, auto_all):
             return closed_result("分镜首帧（生成前请确认场景图和角色参考图）", "ddrd")
 
@@ -412,6 +418,7 @@ class AFE_ShotKeyframeGenerator:
                 continue
             if files_differ(version_paths[use], current):
                 shutil.copyfile(version_paths[use], current)
+            write_stamp(os.path.join(kf_dir, f"{sid}.json"), str(asset_stamp or ""))
             chosen_frames.append(label_image(versions[use], f"{sid} v{use + 1}", 768))
             for j, v in enumerate(versions):
                 if v is not None:

@@ -15,6 +15,7 @@ every artifact on disk is keyed by a signature, so re-running a step only redoes
 from __future__ import annotations
 
 from ai_film_editor_nodes.nodes.director.customer_board import job_script
+from ai_film_editor_nodes.nodes.video.asset_stamp import current_stamp
 
 DEFAULTS = {
     "script": "",
@@ -97,6 +98,7 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
     part "prop" redraws prop pictures only. part "kf" redraws the one keyframe
     named by only_shot. "all" runs the whole step."""
     s = merged(settings)
+    stamp = current_stamp(s, project_path)
     g: dict[str, dict] = {}
     labels: dict[str, str] = {}
     style = s["style"]
@@ -180,7 +182,7 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
                      picks=s["kf_picks"], link_prompts=s["shot_links"], redo_shots=s["kf_redo"],
                      only_listed=one, only_shot=only_shot if one else "",
                      edit_notes=s["kf_notes"],
-                     scene_view_picks=s["scene_view_picks"], approved=True,
+                     scene_view_picks=s["scene_view_picks"], asset_stamp=stamp, approved=True,
                      scene_images_medium=["4", 1], scene_images_atmosphere=["4", 2])
         if "5" in g:
             g["11"]["inputs"]["props_images"] = ["5", 0]
@@ -194,7 +196,7 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
                      width=_frame_size(s)[0], height=_frame_size(s)[1],
                      fast_4step=bool(s["fast"]), overwrite=False, seed=int(s["seed"]),
                      long_take_overrides=s["long_takes"], link_prompts=s["shot_links"],
-                     redo_shots=s["video_redo"], approved=True)
+                     redo_shots=s["video_redo"], asset_stamp=stamp, approved=True)
         labels["12"] = "H3 导演台渲染分镜（画面和声音一起出，请耐心等待）"
 
     elif stage == 5:

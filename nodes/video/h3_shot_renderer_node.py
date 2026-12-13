@@ -20,6 +20,7 @@ import time
 import numpy as np
 import torch
 
+from ai_film_editor_nodes.nodes.video.asset_stamp import read_stamp
 from ai_film_editor_nodes.nodes.video._common import (
     auto_all_input, call, check_interrupt, closed_result, extract_last_frame, ffmpeg_exe,
     gate_input, gate_is_open, get_node, get_shots, has_dialogue, load_png, make_progress,
@@ -307,6 +308,10 @@ class AFE_H3Director:
                 "link_prompts": ("STRING", {"default": "", "multiline": True}),
                 "long_take_overrides": ("STRING", {"default": ""}),
                 "redo_shots": ("STRING", {"default": ""}),
+                "asset_stamp": ("STRING", {
+                    "default": "",
+                    "tooltip": "当前选中的角色、场景和道具。和首帧记下的不一致时，这一镜先重画首帧。",
+                }),
                 "approved": gate_input("用 H3 导演台渲染分镜视频"),
                 "auto_all": auto_all_input(),
             },
@@ -322,7 +327,7 @@ class AFE_H3Director:
                shots_to_render="all", max_shots=0, width=480, height=832,
                fast_4step=True, overwrite=False, seed=42,
                long_take_overrides="", link_prompts="", redo_shots="",
-               approved=False, auto_all=False):
+               approved=False, auto_all=False, asset_stamp=""):
         if not gate_is_open(approved, auto_all):
             return closed_result("分镜视频渲染（渲染前请确认首帧）", "dr")
 
@@ -373,6 +378,14 @@ class AFE_H3Director:
             if not os.path.exists(kf_path):
                 _invalidate_clip(project_dir, sid, out_path, meta_path)
                 lines.append(f"  ⚠️ {sid}: 缺少首帧 {kf_path}")
+                failed += 1
+                if bar:
+                    bar.update(1)
+                continue
+            wanted = str(asset_stamp or "")
+            recorded = read_stamp(os.path.join(kf_dir, f"{sid}.json"))
+            if wanted and recorded != wanted:
+                lines.append(f"  ⚠️ {sid}: 首帧还不是现在选中的角色、场景和道具。请先重画这一镜的首帧，视频才会用上这些图。")
                 failed += 1
                 if bar:
                     bar.update(1)

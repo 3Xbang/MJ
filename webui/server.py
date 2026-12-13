@@ -27,6 +27,7 @@ from ai_film_editor_nodes.nodes.director.script_analysis_session import (
     AnalysisSessionStore, DEFAULT_BATCH_SIZE, script_signature,
 )
 from ai_film_editor_nodes.nodes.director.cast_names import apply_people, person_name, roster_map
+from ai_film_editor_nodes.nodes.video.asset_stamp import ref_digest, video_needs_current_assets
 from ai_film_editor_nodes.nodes.director.customer_board import job_script
 from ai_film_editor_nodes.nodes.director.scene_places import (
     assign_listed_places, listed_places, scene_records,
@@ -702,19 +703,7 @@ class Api:
 
     # reference pictures uploaded by the user ------------------------------------------------
     def ref_sig(self, pp: str) -> str:
-        d = os.path.join(pp, "refs")
-        if not os.path.isdir(d):
-            return ""
-        items = []
-        for name in sorted(f for f in os.listdir(d) if f.endswith(".png")):
-            path = os.path.join(d, name)
-            try:
-                with open(path, "rb") as handle:
-                    digest = hashlib.sha256(handle.read()).hexdigest()
-            except OSError:
-                continue
-            items.append((name, digest))
-        return hashlib.sha256(json.dumps(items, separators=(",", ":")).encode()).hexdigest()[:10] if items else ""
+        return ref_digest(pp)
 
     def ref_entity_sigs(self, pp: str, analysis: dict | None, scenes: list, props: list) -> dict:
         """Return stable per-asset signatures so callers can invalidate only dependent shots."""
@@ -1023,6 +1012,10 @@ class Api:
                 # resumable session.  Downstream stages require the durable
                 # session gate above; never fall back to file existence.
                 return web.json_response({"error": "请先完成第 ① 步「分析剧本」，并保留可恢复的分析会话。"}, status=400)
+        if stage == 4:
+            waiting = video_needs_current_assets(st, self.ref_sig(pp))
+            if waiting:
+                return web.json_response({"error": waiting}, status=400)
         os.makedirs(pp, exist_ok=True)
         st.setdefault("run_settings", {})[str(stage)] = {**{k: s.get(k, "") for k in USED_KEYS},
                                                          "refs": self.ref_sig(pp),
