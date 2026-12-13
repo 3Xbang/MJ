@@ -22,13 +22,13 @@ DEFAULT_PORT="${COMFY_PORT:-18188}"
 
 echo "=============================================="
 echo " AFE 部署开始"
-echo " 新 Pod / 空磁盘：约 30-60 分钟（主要下模型）"
+echo " 新 Pod / 空磁盘：约 40-80 分钟（主要下模型，视频只下 H3）"
 echo " 模型已在 /workspace：约几分钟（跳过下载）"
 echo "=============================================="
-df -h /workspace | tail -1 | awk '{print "磁盘：已用 "$3" / 总共 "$2"，剩余 "$4" （全部模型约需 100-150GB）"}'
+df -h /workspace | tail -1 | awk '{print "磁盘：已用 "$3" / 总共 "$2"，剩余 "$4" （全部模型约需 120-170GB，视频只含 H3）"}'
 
 echo ""
-echo "== 1/6 更新 ComfyUI 本体（Krea 2 / Wan 2.2 需要较新版本）"
+echo "== 1/6 更新 ComfyUI 本体（Krea 2 / H3 导演台需要较新版本）"
 # 不用 git pull：Pod 上 ComfyUI 常与远程分叉，会触发
 # "Need to specify how to reconcile divergent branches" 并中断部署。
 # 这里只要求核心跟上远程，本地改动直接丢弃。
@@ -155,14 +155,13 @@ get(Q, 'vae/qwen_image_2.1_vae_bf16.safetensors', 'vae')
 get(Q, 'text_encoders/qwen3vl_8b_int8_convrot.safetensors', 'text_encoders')
 get(Q, 'text_encoders/qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors', 'text_encoders')
 
-# ④ 分镜视频：Wan 2.2
-W = 'Comfy-Org/Wan_2.2_ComfyUI_Repackaged'
-get(W, 'split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors', 'diffusion_models')
-get(W, 'split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors', 'diffusion_models')
-get(W, 'split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors', 'loras')
-get(W, 'split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors', 'loras')
-get(W, 'split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors', 'text_encoders')
-get(W, 'split_files/vae/wan_2.1_vae.safetensors', 'vae')
+# ④ 分镜视频：只下 MiniMax H3 导演台（fl2v，画面和声音一次出）。不再下 Wan 2.2。
+# 文本编码器用 int8，Ada / Hopper 以及更早的卡都能跑。
+H = 'Comfy-Org/MiniMax-H3'
+get(H, 'diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors', 'diffusion_models')
+get(H, 'text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors', 'text_encoders')
+get(H, 'vae/minimax_h3_video_vae_int8_convrot.safetensors', 'vae')
+get(H, 'vae/minimax_h3_audio_vae_fp32.safetensors', 'vae')
 
 print('模型全部就绪', flush=True)
 EOF

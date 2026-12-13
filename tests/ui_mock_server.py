@@ -33,7 +33,8 @@ sys.modules["folder_paths"] = types.SimpleNamespace(get_output_directory=lambda:
 
 import ai_film_editor_nodes as pkg  # noqa: E402
 from ai_film_editor_nodes.nodes.video import (  # noqa: E402
-    _common as cc, cast_ref_generator_node as cr, shot_keyframe_node as kf, wan_shot_renderer_node as wn,
+    _common as cc, cast_ref_generator_node as cr, h3_shot_renderer_node as h3,
+    shot_keyframe_node as kf, wan_shot_renderer_node as wn,
 )
 from ai_film_editor_nodes.webui import server as ui  # noqa: E402
 
@@ -89,6 +90,14 @@ def _fake_render_shot(models, key, prompt, w, h, dur, seed, fast, anchor):
 
 
 wn.render_shot = _fake_render_shot
+
+
+def _fake_h3_shot(models, key, prompt, w, h, dur, seed, steps, segment_prompts=None, segment_seconds=None):
+    return _fake_render_shot(models, key, prompt, w, h, dur, seed, steps, False)
+
+
+h3._load_h3 = lambda: ("m",)
+h3.render_shot = _fake_h3_shot
 
 
 def fake_parser(raw_script, **kw):

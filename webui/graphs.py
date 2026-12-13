@@ -5,7 +5,7 @@ Pure Python, no ComfyUI imports, so it can be unit-tested. Steps:
   1 analyze    script -> shots / cast / scenes / props   (LLM, saved to analysis.json)
   2 assets     scene images (3 views each), props images, character reference candidates
   3 keyframes  first frame of every shot (several versions, picks, redo)
-  4 video      Wan 2.2 image-to-video for every shot
+  4 video      H3 director: first-frame fl2v, continued shots lock the previous last frame, audio with picture
   5 movie      join the clips into the final film
 
 The UI itself is the approval gate (the user presses the step button), so every generating node is
@@ -189,14 +189,13 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
 
     elif stage == 4:
         loader()
-        g["12"] = _n("AFE_WanShotRenderer", shot_sequence=["1", 0], project_dir=project_path,
+        g["12"] = _n("AFE_H3Director", shot_sequence=["1", 0], project_dir=project_path,
                      render_style=style, shots_to_render="all", max_shots=_max_shots(s),
                      width=_frame_size(s)[0], height=_frame_size(s)[1],
                      fast_4step=bool(s["fast"]), overwrite=False, seed=int(s["seed"]),
                      long_take_overrides=s["long_takes"], link_prompts=s["shot_links"],
-                     anchor_identity=False,
                      redo_shots=s["video_redo"], approved=True)
-        labels["12"] = "渲染分镜视频（每个分镜约几分钟，请耐心等待）"
+        labels["12"] = "H3 导演台渲染分镜（画面和声音一起出，请耐心等待）"
 
     elif stage == 5:
         loader()

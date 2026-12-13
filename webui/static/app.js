@@ -9,7 +9,7 @@ const STEPS = [
   { n: 1, title: '剧本', sub: '拆成分镜、场景、角色', verb: '① 分析剧本' },
   { n: 2, title: '素材', sub: '场景图、角色形象、道具', verb: '② 生成素材' },
   { n: 3, title: '首帧', sub: '每个分镜的第一帧画面', verb: '③ 生成首帧' },
-  { n: 4, title: '视频', sub: '让画面动起来', verb: '④ 渲染视频' },
+  { n: 4, title: '视频', sub: '导演台出画面和声音', verb: '④ 渲染视频' },
   { n: 5, title: '成片', sub: '拼成完整影片', verb: '⑤ 合成成片' },
 ];
 const VIEWS = [['est', '全景'], ['med', '中景'], ['atm', '氛围']];
@@ -740,7 +740,6 @@ function renderStep3() {
 /* step 4 ─ video */
 function renderStep4() {
   const s = S.settings, v = S.view, a = v.analysis;
-  const size = `${s.video_width}x${s.video_height}`;
   const shots = ((a && a.shots) || []).filter(x => v.clips[x.id]);
   let result = '';
   if (shots.length) {
@@ -754,11 +753,10 @@ function renderStep4() {
           <label><input type="checkbox" data-skip="${esc(x.id)}" ${S.skip.has(x.id) ? 'checked' : ''}> 成片不用</label>
         </div></div>`).join('')}</div>`;
   }
-  return card(4, '视频：让画面动起来', `
-    <p class="help">按上面那条片往下画。同一机位从上一镜的最后一秒接着画，换机位用这一镜的首帧开口。一镜超过约 5 秒时，后一段也接在这一镜自己的最后一秒上。衔接句写在上面每一镜的格子里。可以随时点底部的「取消」，已做好的不会丢。</p>
+  return card(4, '视频：H3 导演台', `
+    <p class="help">每个镜头用首帧生成画面，声音和画面一起出。同一机位从上一镜的最后一帧接着画，换机位用这一镜的首帧开口。一镜超过约 15 秒时，后一段也接在这一镜自己的最后一帧上。画布是竖屏 768×1344。可以随时点底部的「取消」，已做好的不会丢。</p>
     <div class="row">
-      <div class="field"><label>清晰度</label><select data-size="1">${opt('480x832', '竖屏 480×832（较快）', size)}${opt('720x1280', '竖屏 720×1280（较慢）', size)}</select></div>
-      <label class="switch"><input type="checkbox" data-set="fast" data-type="bool" ${s.fast ? 'checked' : ''}> 快速模式（推荐）</label>
+      <label class="switch"><input type="checkbox" data-set="fast" data-type="bool" ${s.fast ? 'checked' : ''}> 快速模式（8 步，先看动作）</label>
       ${runBtn(4)}
     </div>${result}`);
 }

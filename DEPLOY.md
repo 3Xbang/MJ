@@ -47,9 +47,9 @@ cd /workspace/runpod-slim/ComfyUI/custom_nodes && { [ -d ai_film_editor_nodes/.g
 | ① 剧本解析 | Qwen2.5-7B-Instruct |
 | ② 素材 | Krea 2 Turbo |
 | ③ 首帧 | Qwen Image 2.1 Turbo（Comfy-Org 官方免费 int8） |
-| ④ 视频 | Wan 2.2 I2V 14B + 4 步 LoRA + umT5 + VAE |
+| ④ 视频 | MiniMax H3 导演台（fl2va int8 + Qwen3-VL 32B int8 + 视频/音频 VAE）。画面和声音一起出。不再下 Wan 2.2 |
 
-**不在默认部署内（后期再加）：** 口型、超分、人脸修复、配音专用模型。
+**不在默认部署内（后期再加）：** 口型、超分、人脸修复、配音专用模型、Wan 2.2。
 
 ---
 
@@ -146,7 +146,7 @@ curl -fsS "http://127.0.0.1:${PORT}/afe/" >/dev/null && echo "AFE /afe/ 已更�
 ## 工作流说明
 
 客户只用 `/afe/`，不要编辑 JSON 或手工连节点。  
-五步顺序：① 剧本 → ② 素材 → ③ 首帧 → ④ Wan → ⑤ 成片。  
+五步顺序：① 剧本 → ② 素材 → ③ 首帧 → ④ H3 导演台 → ⑤ 成片。  
 第 ① 步默认每批 4 镜；180 秒 / 5 秒镜 = 36 镜 = 9 批。全部批次校验通过后才发布 `analysis.json`。
 
 成片目录：`ComfyUI/output/afe_projects/<project_name>/`
