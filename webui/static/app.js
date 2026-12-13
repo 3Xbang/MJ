@@ -601,7 +601,7 @@ function renderStep1() {
       <div class="field"><label>每个分镜（秒）</label><input type="number" min="5" max="60" data-set="seconds_per_shot" data-type="int" value="${esc(s.seconds_per_shot)}"></div>
       ${runBtn(1)}
     </div>
-    <div class="note">剧情、拍摄、场景、道具分开认。镜号和时长只写在一栏里。没有分镜表时，才用总时长和每镜秒数来切。「分镜」里如果已经有分段，就按那些段生成；写在里面的规则，分析时照做。这一栏空着，就由系统写分镜。</div>
+    <div class="note">剧情、拍摄、场景、道具分开认。镜号和时长只写在一栏里。剧情里写成 P-01、动作、画面这种镜头卡时，按那些卡来，人物表、场次表、经营规则和片头说明只作背景。没有写好的镜头时，才用总时长和每镜秒数来切。「分镜」里如果已经有分段，就按那些段生成；写在里面的规则，分析时照做。这一栏空着，就由系统写分镜。</div>
     ${result}
     `);
 }

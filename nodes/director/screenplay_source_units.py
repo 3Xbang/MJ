@@ -35,9 +35,23 @@ _ROSTER_RE = re.compile(
 )
 _SHOT_BODY_RE = re.compile(
     r"(?:^|\n)[ \t]*"
-    r"(?:动作(?:开始|过程|结束)?|光线|台词|对白|首帧提示词|首帧|画面事实|入画|运镜|表情|道具|地点)"
+    r"(?:动作(?:开始|过程|结束)?|光线|台词|对白|首帧提示词|首帧|画面事实|画面|入画|运镜|表情|道具|地点)"
     r"[ \t]*[：:]"
 )
+# A written card is already one shot: "P-01: 0至3秒 画面：…" or a block that
+# starts with 动作：/画面： and continues through 光线, 台词, 首帧.
+_CARD_START_RE = re.compile(
+    r"^(?:P|片)[-_ ]*(?P<number>\d{1,4})(?:\b|[：:\s])",
+    re.IGNORECASE,
+)
+_CARD_CONTINUE_RE = re.compile(
+    r"^(?:动作(?:开始|过程|结束)|光线|台词|对白|首帧提示词|首帧|入画|运镜|表情|道具|地点)"
+    r"[ \t]*[：:]"
+)
+_CARD_OPEN_RE = re.compile(
+    r"^(?:动作|画面事实|画面)[ \t]*[：:]"
+)
+_ACTION_OPEN_RE = re.compile(r"^动作[ \t]*[：:]")
 
 
 def _trimmed_unit(source: str, start: int, end: int, unit_id: str, **metadata) -> dict:
@@ -121,6 +135,9 @@ def source_units_with_offsets(source_text: str) -> list[dict]:
         rows = [row for row in rows if start <= row.start() < end]
     if rows:
         return _storyboard_units(source, rows)
+    cards = _shot_card_units(source)
+    if cards:
+        return cards
 
     boundary = re.compile(
         r"\r?\n+|(?<=[。！？!?])\s+|(?<=[。！？!?])(?=[\u4e00-\u9fff])|(?<=[.!?])\s+"
@@ -150,6 +167,109 @@ def source_units_with_offsets(source_text: str) -> list[dict]:
         for index, unit in enumerate(units, 1):
             unit["unit_id"] = f"unit_{index:03d}"
     return _apply_catalog_context(source, units)
+
+
+def _card_line_kind(text: str) -> str:
+    """Classify one source line as a shot card, a card field, or other prose."""
+    line = str(text or "").strip()
+    line = re.sub(r"^(?:[-*•][ \t]+)", "", line)
+    if not line:
+        return "blank"
+    if _CARD_START_RE.match(line):
+        return "card"
+    if _CARD_CONTINUE_RE.match(line):
+        return "continue"
+    if _CARD_OPEN_RE.match(line):
+        return "open"
+    return "prose"
+
+
+def _shot_card_units(source: str) -> list[dict] | None:
+    """One written shot card is one shot. Rules and headings stay context.
+
+    Ordinary prose has no card, and this returns None so duration planning
+    still applies. A card opens on ``P-01`` or on ``动作：`` / ``画面：``.
+    Following fields such as 光线, 台词 and 首帧 stay on that same card.
+    """
+    spans = []
+    index = 0
+    while index < len(source):
+        newline = source.find("\n", index)
+        end = len(source) if newline < 0 else newline + 1
+        spans.append((index, end))
+        if newline < 0:
+            break
+        index = end
+    if not any(_card_line_kind(source[start:end]) in {"card", "open", "continue"}
+               for start, end in spans):
+        return None
+
+    regions = []
+    current = None
+
+    def close():
+        nonlocal current
+        if current:
+            regions.append(current)
+            current = None
+
+    for start, end in spans:
+        kind = _card_line_kind(source[start:end])
+        if kind == "blank":
+            if current:
+                current = (current[0], end, current[2], current[3])
+            elif regions and regions[-1][2] == "context":
+                regions[-1] = (regions[-1][0], end, "context", None)
+            continue
+        if kind == "card":
+            close()
+            number = int(_CARD_START_RE.match(
+                re.sub(r"^(?:[-*•][ \t]+)", "", source[start:end].strip())
+            ).group("number"))
+            current = (start, end, "shot", number)
+            continue
+        if kind == "open":
+            bare = re.sub(r"^(?:[-*•][ \t]+)", "", source[start:end].strip())
+            picture_already = bool(re.search(r"画面(?:事实)?[ \t]*[：:]", source[current[0]:current[1]])) if current else False
+            # A P-card keeps a following 画面 line when the heading has no picture yet.
+            # 动作： always opens the next shot, and a second 画面 does too.
+            if (current and current[2] == "shot" and current[3] is not None
+                    and not _ACTION_OPEN_RE.match(bare) and not picture_already):
+                current = (current[0], end, "shot", current[3])
+                continue
+            close()
+            current = (start, end, "shot", None)
+            continue
+        if kind == "continue" and current and current[2] == "shot":
+            current = (current[0], end, "shot", current[3])
+            continue
+        close()
+        if regions and regions[-1][2] == "context":
+            regions[-1] = (regions[-1][0], end, "context", None)
+        else:
+            regions.append((start, end, "context", None))
+    close()
+
+    units = []
+    context_n = 1
+    shot_n = 1
+    for start, end, role, number in regions:
+        if role == "shot":
+            unit = _trimmed_unit(
+                source, start, end, f"unit_{shot_n:03d}",
+                is_context=False, is_explicit_shot=True,
+                shot_number=int(number or shot_n),
+            )
+            shot_n += 1
+        else:
+            unit = _trimmed_unit(
+                source, start, end, f"context_{context_n:03d}",
+                is_context=True, is_explicit_shot=False,
+            )
+            context_n += 1
+        if unit:
+            units.append(unit)
+    return units or None
 
 
 def _catalog_unit(text: str) -> bool:
@@ -256,6 +376,10 @@ _HEADING_DURATION_RE = re.compile(
     r"[（(]\s*(\d+(?:\.\d+)?)\s*(?:秒|s|sec|seconds)\s*[)）]",
     re.IGNORECASE,
 )
+_SPAN_DURATION_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(?:至|到|—|–|-)\s*(\d+(?:\.\d+)?)\s*(?:秒|s)\b",
+    re.IGNORECASE,
+)
 
 
 _ROW_DURATION_RE = re.compile(
@@ -270,6 +394,11 @@ def heading_duration_seconds(text: str):
     match = _HEADING_DURATION_RE.search(first)
     if match:
         return float(match.group(1))
+    span = _SPAN_DURATION_RE.search(first)
+    if span:
+        start, end = float(span.group(1)), float(span.group(2))
+        if end > start:
+            return end - start
     row = _ROW_DURATION_RE.match(first)
     return float(row.group(1)) if row else None
 

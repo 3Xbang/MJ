@@ -20,7 +20,7 @@ from ai_film_editor_nodes.nodes.director.screenplay_source_units import (
     source_units_with_offsets,
 )
 
-SCHEMA_VERSION = "afe-analysis-session-v2"
+SCHEMA_VERSION = "afe-analysis-session-v3"
 DEFAULT_BATCH_SIZE = 1
 
 

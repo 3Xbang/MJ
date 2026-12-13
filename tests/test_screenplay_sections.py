@@ -3,7 +3,7 @@ from ai_film_editor_nodes.nodes.director.screenplay_sections import (
     analysis_script, compose, section_guide, split_sections,
 )
 from ai_film_editor_nodes.nodes.director.screenplay_source_units import (
-    film_shot_count, source_units_with_offsets,
+    film_shot_count, heading_duration_seconds, source_units_with_offsets,
 )
 from ai_film_editor_nodes.webui.graphs import build_prompt
 
@@ -53,7 +53,39 @@ def test_cast_sheet_and_scene_schedule_are_context_not_shots():
     shots = [unit["text"] for unit in units if not unit.get("is_context")]
     assert "人物表" in context and "场次表" in context and "场 2" in context
     assert shots and shots[0].startswith("动作：")
+    assert "光线" in shots[0] and "台词" in shots[0]
     assert all(not text.startswith("场 ") and "人物表" not in text for text in shots)
+    assert film_shot_count(script, 180, 15) == 1
+
+
+def test_rules_and_title_cards_follow_the_cards_not_the_duration():
+    script = (
+        "五步走——列明固定成本。止损线三个月。\n"
+        "列明新业务三问：覆盖顾客固定成本。\n"
+        "1.4 片头片尾（系列固定）\n"
+        "P-01: 0至3秒 画面：小舟低头对账 台词：旁白“一个月净赚一万二。”\n"
+        "P-02: 3至6秒 画面：小舟抬头。\n"
+        "动作：小舟低头对账，手指按在账单最后一行。\n"
+        "光线：冷白 6000K\n"
+        "台词：小舟“这个月净利，一万二。”\n"
+    )
+    units = source_units_with_offsets(script)
+    context = "\n".join(unit["text"] for unit in units if unit.get("is_context"))
+    shots = [unit for unit in units if unit.get("is_explicit_shot")]
+    assert "五步走" in context and "片头片尾" in context and "列明新业务" in context
+    assert [unit["text"].splitlines()[0] for unit in shots] == [
+        "P-01: 0至3秒 画面：小舟低头对账 台词：旁白“一个月净赚一万二。”",
+        "P-02: 3至6秒 画面：小舟抬头。",
+        "动作：小舟低头对账，手指按在账单最后一行。",
+    ]
+    assert "光线" in shots[2]["text"] and "台词" in shots[2]["text"]
+    assert film_shot_count(script, 180, 15) == 3
+    assert heading_duration_seconds(shots[0]["text"]) == 3
+    assert heading_duration_seconds(shots[1]["text"]) == 3
+    paired = source_units_with_offsets("P-03: 6至9秒\n画面：小舟抬头。\n台词：旁白“到了。”\n")
+    paired_shots = [unit["text"] for unit in paired if unit.get("is_explicit_shot")]
+    assert len(paired_shots) == 1
+    assert "画面：小舟抬头" in paired_shots[0] and "台词" in paired_shots[0]
 
 
 def test_analysis_graph_receives_the_joined_screenplay():
