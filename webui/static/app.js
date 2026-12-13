@@ -294,7 +294,7 @@ async function monitorPrompt(run, pid, stage = 1, part = 'all', restored = false
   S.run = null;
   await loadProject(S.project, true);
   if (c.ok) {
-    S.open[stage] = true;
+    focusStep(stage);
     if (c.partial) {
       render();
       const p = S.view && S.view.analysis_progress;
@@ -306,7 +306,6 @@ async function monitorPrompt(run, pid, stage = 1, part = 'all', restored = false
       showOk('这一镜已保存。失败的镜头请点「重试这一镜」。');
       return;
     }
-    if (stage < 5) S.open[stage + 1] = true;
     render();
     showOk(part === 'cast' ? '角色已重画完成，请在上面重新挑选'
       : part === 'scene' ? '这一处场景已重画，其他场景没有动'
@@ -323,6 +322,7 @@ async function monitorPrompt(run, pid, stage = 1, part = 'all', restored = false
 async function runStage(stage, part = 'all', onlyShot = '') {
   if (S.run) return;
   syncToSettings();
+  focusStep(stage);
   S.dock = null;
   S.run = { stage, promptId: null, labels: {}, label: '正在提交…', t0: Date.now(), progress: null };
   renderDock(); render();
@@ -432,6 +432,14 @@ const stage0 = stale => stale[0].stage - 1;
 const done = n => !!(S.view && S.view.done && S.view.done[String(n)]);
 function currentStep() { for (let n = 1; n <= 5; n++) if (!done(n)) return n; return 5; }
 const prereqOk = n => n === 1 || (S.view && S.view.has_analysis && (n === 2 || done(n - 1) || n <= currentStep()));
+function viewingStep() {
+  for (let n = 2; n <= 5; n++) if (S.open[n]) return n;
+  return 1;
+}
+function focusStep(n) {
+  for (let i = 2; i <= 5; i++) S.open[i] = i === n;
+  S.open[n] = true;
+}
 
 function render() {
   if (!S.view) return;
@@ -447,23 +455,26 @@ function renderBanner() {
   const s = S.settings;
   const chain = `<div class="chain"><b>素材</b><span>画进</span><b>首帧</b><span>再动</span><b>视频</b></div>`;
   $('#banner').innerHTML = s.test_mode
-    ? `<div class="banner work">${chain}<div class="grow"><b>先做前 <input type="number" min="1" max="50" style="width:64px" data-set="test_shots" data-type="int" value="${esc(s.test_shots)}"> 镜</b>。角色、场景、道具分开画、分开改。这一轮的首帧只用你选中的那些图，视频再从这张首帧开口。做好的不重画。</div>
+    ? `<div class="banner work">${chain}<div class="grow"><b>先做前 <input type="number" min="1" max="50" style="width:64px" data-set="test_shots" data-type="int" value="${esc(s.test_shots)}"> 镜</b></div>
        <label class="switch"><input type="checkbox" data-set="test_mode" data-type="bool" checked> 只做这几镜</label></div>`
-    : `<div class="banner live">${chain}<div class="grow"><b>整条片</b>。全部镜头都做。首帧和视频仍然用你选中的素材，已经做好的不重做。</div>
+    : `<div class="banner live">${chain}<div class="grow"><b>整条片</b>。全部镜头都做，已经做好的不重做。</div>
        <label class="switch"><input type="checkbox" data-set="test_mode" data-type="bool"> 只做这几镜</label></div>`;
 }
 
 function renderStepper() {
+  const viewing = viewingStep();
   const cur = currentStep();
   const staleSet = new Set(staleList().map(s => s.stage));
-  $('#stepper').innerHTML = STEPS.map(st => {
+  const chips = STEPS.map(st => {
     const busy = S.run && S.run.stage === st.n;
     const stale = staleSet.has(st.n);
-    const cls = busy ? 'busy' : stale ? 'stale' : done(st.n) ? 'done' : st.n === cur ? 'cur' : '';
+    const cls = [busy ? 'busy' : '', stale ? 'stale' : '', done(st.n) ? 'done' : '', st.n === viewing ? 'on' : '', st.n === cur && st.n !== viewing ? 'cur' : ''].filter(Boolean).join(' ');
     const mark = busy ? '进行中' : stale ? '要更新' : done(st.n) ? '好了' : '';
     return `<button class="step-chip ${cls}" data-act="goto" data-step="${st.n}"><span class="n">${done(st.n) && !busy ? '✓' : st.n}</span>
       <span><span class="t">${st.title}</span><br><span class="s">${mark ? mark + ' · ' : ''}${st.sub}</span></span></button>`;
   }).join('');
+  const bar = STEPS.map(st => `<button class="small ${st.n === viewing ? 'primary' : ''}" data-act="run" data-stage="${st.n}" ${(S.run || !prereqOk(st.n)) ? 'disabled' : ''}>${st.verb}</button>`).join('');
+  $('#stepper').innerHTML = `<div class="step-row">${chips}</div><div class="workbar">${bar}</div>`;
 }
 
 function card(n, title, bodyHtml) {
@@ -571,9 +582,8 @@ function renderBoard() {
     <div class="board-top">
       <div>
         <h2>镜头</h2>
-        <p class="mini">先把人物、场地、道具定下来。可以添加、删除，也可以只生成一个。然后再做首帧，视频只用这张首帧。</p>
+        <p class="mini">镜头表只在这一页。人物、场地、道具在「素材」里，首帧和视频各自一页。</p>
       </div>
-      <div class="board-actions">${runBtn(2)}${runBtn(3)}${runBtn(4)}${runBtn(5)}</div>
     </div>
     ${body}
     ${lookup}
@@ -646,7 +656,7 @@ function applyCatalog(kind, items) {
 function assetAddForm(kind, namePlaceholder, lookPlaceholder, label) {
   return `<div class="row" data-asset-form="${kind}">
     <input type="text" data-asset-name placeholder="${esc(namePlaceholder)}">
-    <input type="text" data-asset-look placeholder="${esc(lookPlaceholder)}" style="flex:1;min-width:220px">
+    <input type="text" data-asset-look placeholder="${esc(lookPlaceholder)}">
     <button class="small" data-act="asset-add" data-kind="${kind}" ${S.run ? 'disabled' : ''}>${label}</button>
   </div>`;
 }
@@ -695,20 +705,29 @@ function renderStep2() {
     </div>`;
   }).join('');
   return card(2, '素材：人物、场地、道具', `
-    <p class="help">这三样各自独立。添加、删除、只生成一个，都不会把另外两样重画一遍。选中的图会画进后面的首帧，视频再从那张首帧开口。编号写成 R3 胖叔的，和胖叔是同一个人。</p>
-    ${renderRefs()}
-    <div class="row">
+    <div class="row panel-bar">
       <div class="field"><label>每个人物画几个版本</label><input type="number" min="1" max="4" data-set="cast_candidates" data-type="int" value="${esc(s.cast_candidates)}"></div>
+      ${runBtn(2)}
     </div>
-    <h3>人物</h3>
-    ${cast || '<p class="mini">还没有人物。分析剧本后会出现，也可以在下面添加。</p>'}
-    ${assetAddForm('cast', '人物名字', '外貌，一句话', '添加人物')}
-    <h3>场地</h3>
-    ${scenes || '<p class="mini">还没有场地。分析剧本后会出现，也可以在下面添加。</p>'}
-    ${assetAddForm('scene', '场地名字', '什么样的地方，一句话', '添加场地')}
-    <h3>道具</h3>
-    ${props || '<p class="mini">还没有道具。分析剧本后会出现，也可以在下面添加。</p>'}
-    ${assetAddForm('prop', '道具名字', '什么样的物件，一句话', '添加道具')}`);
+    <p class="help">人物、场地、道具并排。添加、删除、只生成一个，都不会把另外两样重画。选中的图画进首帧，视频再从那张首帧开口。</p>
+    ${renderRefs()}
+    <div class="desks">
+      <section class="desk">
+        <h3>人物 <span class="count">${people.length}</span></h3>
+        ${assetAddForm('cast', '人物名字', '外貌，一句话', '添加人物')}
+        ${cast || '<p class="mini">还没有人物。分析剧本后会出现，也可以在上面添加。</p>'}
+      </section>
+      <section class="desk">
+        <h3>场地 <span class="count">${places.length}</span></h3>
+        ${assetAddForm('scene', '场地名字', '什么样的地方，一句话', '添加场地')}
+        ${scenes || '<p class="mini">还没有场地。分析剧本后会出现，也可以在上面添加。</p>'}
+      </section>
+      <section class="desk">
+        <h3>道具 <span class="count">${things.length}</span></h3>
+        ${assetAddForm('prop', '道具名字', '什么样的物件，一句话', '添加道具')}
+        ${props || '<p class="mini">还没有道具。分析剧本后会出现，也可以在上面添加。</p>'}
+      </section>
+    </div>`);
 }
 
 /* optional reference pictures (uploaded by the user) */
@@ -729,7 +748,7 @@ function refRow(kind, name, sub, genderFallback, sceneIndex) {
 function renderRefs() {
   const a = S.view.analysis;
   if (!a) {
-    return `<details class="refs" open><summary>📎 我有参考图（可选）</summary>
+    return `<details class="refs"><summary>📎 我有参考图（可选）</summary>
       <p class="help">想让 AI 照着你自己的图来画角色、场景或道具，可以在这里上传参考图；<b>不上传也完全没问题</b>，AI 会根据剧本里的文字描述来画。<br>
       请先完成上面第 ① 步「分析剧本」，分析完成后这里会列出每个角色、场景和道具，你就可以逐个上传。</p></details>`;
   }
@@ -738,7 +757,7 @@ function renderRefs() {
   const nProps = Object.keys((S.view.refs || {}).prop || {}).length;
   const props = (a.props || []).map(c => refRow('prop', c.name, '')).join('');
   const n = Object.values(S.view.refs || {}).reduce((t, o) => t + Object.keys(o).length, 0);
-  return `<details class="refs" open><summary>📎 我有参考图（可选）${n ? `<span class="chip" style="margin-left:8px">已上传 ${n} 张</span>` : ''}</summary>
+  return `<details class="refs"><summary>📎 我有参考图（可选）${n ? `<span class="chip" style="margin-left:8px">已上传 ${n} 张</span>` : ''}</summary>
     <p class="help">有现成的图就上传，AI 会<b>以你的图为准</b>来画，后面的首帧也会按它保持一致；没有就留空，AI 会根据文字描述来画。
     每个场景右边的「画这个场景」只画这一处的三张图，角色和道具保持不动。已经画过的场景，同一颗按钮会重画这一处。
     每个角色先选女或男，再点「重画这个角色」，画面会按这个性别画。角色请用正面、清晰、背景干净的图；场景请用没有人的空镜头；道具请用单个物品的图。</p>
@@ -849,13 +868,14 @@ document.addEventListener('click', async ev => {
   if (act === 'close-dock') { S.dock = null; return renderDock(); }
   if (act === 'goto' || act === 'toggle') {
     const n = Number(el.dataset.step);
-    if (n >= 2) {
-      for (let i = 2; i <= 5; i++) S.open[i] = i === n;
+    if (act === 'toggle' && n > 1 && S.open[n]) {
+      S.open[n] = false;
+    } else {
+      focusStep(n);
     }
-    S.open[n] = act === 'goto' ? true : !S.open[n];
     render();
-    const target = n === 1 ? document.querySelector('.card[data-step="1"]') : document.querySelector(`.card[data-step="${n}"]`);
-    if (act === 'goto' && target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const scroller = document.querySelector('#steps');
+    if (scroller) scroller.scrollTop = 0;
     return;
   }
   if (act === 'beat') {

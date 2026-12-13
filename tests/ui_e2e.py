@@ -181,6 +181,7 @@ def main():
                   again["scene"] == before["scene"] and again["prop"] == before["prop"], str(again))
 
             # step 3 (test mode => 2 shots)
+            page.click("#stepper .step-chip[data-step='3']")
             page.fill("select[data-set=kf_variants]", "") if False else page.select_option("select[data-set=kf_variants]", "2")
             page.click("button[data-act=run][data-stage='3']")
             wait_idle(page)
@@ -254,9 +255,9 @@ def main():
             png = os.path.join(tempfile.gettempdir(), "afe_ref.png")
             Image.new("RGB", (300, 500), (200, 30, 30)).save(png)
             page.evaluate("() => { S.open[2] = true; render(); }")
-            check("reference section is open by default once the script is analysed",
-                  page.evaluate("() => document.querySelector('.card[data-step=\"2\"] details.refs').open"))
-            page.evaluate("() => { document.querySelector('details.props').open = true; }")
+            check("reference section stays folded until you open it",
+                  not page.evaluate("() => document.querySelector('.card[data-step=\"2\"] details.refs').open"))
+            page.evaluate("() => { const refs = document.querySelector('.card[data-step=\"2\"] details.refs'); refs.open = true; const props = document.querySelector('details.props'); if (props) props.open = true; }")
             before = stats()
             for n, (kind, name) in enumerate([("cast", "阿明"), ("scene", "超市外卖厨房"), ("prop", "佛珠")], start=1):
                 page.set_input_files(f"input[data-ref-kind={kind}][data-ref-name='{name}']", png)
@@ -310,7 +311,7 @@ def main():
                   page.inner_text("#dockMsg"))
 
             # targeted retry: only the failed batch is retried and then paused
-            page.evaluate("() => { S.open[1] = true; render(); }")
+            page.evaluate("() => { for (let i = 2; i <= 5; i++) S.open[i] = false; S.open[1] = true; render(); }")
             page.fill("input[data-set=duration]", "30")
             page.fill("textarea[data-set=script]", "【场景 A：超市】\n阿明整理货物。\n阿明放下箱子。\n阿明查看手机。\n阿明继续工作。 RETRY_ONCE\n【场景 B：公寓】\n小红看电视。\n小红关掉电视。")
             page.click("button[data-act=run][data-stage='1']")
