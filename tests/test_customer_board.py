@@ -29,6 +29,32 @@ def test_segments_group_by_shot_and_the_preamble_stays_rules():
     assert board["shots"][1]["duration"] == 6
 
 
+def test_a_mirror_heading_keeps_its_number_and_seconds():
+    board_text = (
+        "先看规则。\n"
+        "镜 43  5 秒  中景  固定\n"
+        "场景：S1 店内\n"
+        "动作：小舟对账。\n"
+        "镜 44  6 秒  全景  反打固定\n"
+        "场景：S3 店门口\n"
+        "人物：R1、R2\n"
+        "道具：P21 卷帘门\n"
+        "动作：卷帘门从半开位拉起，两个人并肩站着。\n"
+        "光线：冷暖交集\n"
+        "台词：胖叔画外音“换行业，不换道理。”\n"
+    )
+    board = split_customer_board(board_text)
+    assert "先看规则" in board["rules"]
+    assert [shot["shot_number"] for shot in board["shots"]] == [43, 44]
+    assert [shot["duration"] for shot in board["shots"]] == [5, 6]
+    assert "反打固定" in board["shots"][1]["prompts"][0]
+    assert "卷帘门" in board["shots"][1]["prompts"][0]
+    script = job_script({"script": "甲说话。", "script_board": board_text})
+    assert "### 镜头 044（6 秒）" in script
+    assert "### 镜头 025" not in script
+    assert film_shot_count(script, 180, 15) == 2
+
+
 def test_a_customer_board_is_the_shot_list_and_rules_are_not_hardcoded():
     script = job_script({
         "script": "甲说话。",

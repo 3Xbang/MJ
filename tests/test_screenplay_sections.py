@@ -88,6 +88,28 @@ def test_rules_and_title_cards_follow_the_cards_not_the_duration():
     assert "画面：小舟抬头" in paired_shots[0] and "台词" in paired_shots[0]
 
 
+def test_mirror_headings_keep_the_written_shot_number():
+    script = (
+        "镜 43  5 秒  中景  固定\n"
+        "场景：S1 店内\n"
+        "动作：小舟对账。\n"
+        "镜 44  6 秒  全景  反打固定\n"
+        "场景：S3 店门口\n"
+        "人物：R1、R2\n"
+        "动作：卷帘门从半开位拉起。\n"
+        "光线：冷暖交集\n"
+        "台词：胖叔画外音“换行业，不换道理。”\n"
+    )
+    units = source_units_with_offsets(script)
+    shots = [unit for unit in units if unit.get("is_explicit_shot")]
+    assert [unit["shot_number"] for unit in shots] == [43, 44]
+    assert shots[1]["text"].startswith("镜 44")
+    assert "场景：S3" in shots[1]["text"] and "动作：卷帘门" in shots[1]["text"]
+    assert "台词" in shots[1]["text"]
+    assert film_shot_count(script, 180, 15) == 2
+    assert heading_duration_seconds(shots[1]["text"]) == 6
+
+
 def test_analysis_graph_receives_the_joined_screenplay():
     prompt, _labels = build_prompt(1, "afe_project", {
         "script": "甲说话。",

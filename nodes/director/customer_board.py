@@ -9,17 +9,22 @@ import re
 
 from ai_film_editor_nodes.nodes.director.screenplay_sections import analysis_script, compose, split_sections
 
-_SEGMENT_RE = re.compile(r"^[ \t]*第[ \t]*(\d{1,3})[ \t]*段\b.*$", re.MULTILINE)
-_SHOT_NO_RE = re.compile(r"镜[ \t]*(\d{1,3})")
+_SEGMENT_RE = re.compile(
+    r"^[ \t]*(?:第[ \t]*\d{1,3}[ \t]*段|镜(?:头)?[ \t]*\d{1,4})\b.*$",
+    re.MULTILINE,
+)
+_SHOT_NO_RE = re.compile(r"镜(?:头)?[ \t]*(\d{1,4})")
+_MIRROR_HEAD_RE = re.compile(r"^镜(?:头)?[ \t]*\d{1,4}\b")
 _RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)[ \t]*到[ \t]*(\d+(?:\.\d+)?)[ \t]*秒")
+_CLOCK_RE = re.compile(r"(\d+(?:\.\d+)?)\s*秒")
 
 
 def split_customer_board(text: str) -> dict:
     """Split a customer storyboard into rules and shots.
 
-    A line that starts a segment is ``第 01 段``. Segments that name the same
-    ``镜`` number stay one shot, in order. Text before the first segment is
-    the rules. A document with no segment is rules only.
+    A segment starts on ``第 01 段`` or on ``镜 44``. Segments that name the
+    same ``镜`` number stay one shot, in order. Text before the first segment
+    is the rules. A document with no segment is rules only.
     """
     source = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
     marks = list(_SEGMENT_RE.finditer(source))
@@ -29,7 +34,11 @@ def split_customer_board(text: str) -> dict:
     for index, mark in enumerate(marks):
         end = marks[index + 1].start() if index + 1 < len(marks) else len(source)
         header = mark.group(0).strip()
-        body = source[mark.end():end].strip()
+        # 「镜 44  6 秒  全景」把景别和机位写在同一行，整行都要留给这一镜。
+        if _MIRROR_HEAD_RE.match(header):
+            body = source[mark.start():end].strip()
+        else:
+            body = source[mark.end():end].strip()
         shot_no = _SHOT_NO_RE.search(header)
         span = _RANGE_RE.search(header)
         seconds = None
@@ -37,6 +46,8 @@ def split_customer_board(text: str) -> dict:
             seconds = float(span.group(2)) - float(span.group(1))
             if seconds <= 0:
                 seconds = None
+        elif (clock := _CLOCK_RE.search(header)):
+            seconds = float(clock.group(1))
         segments.append({
             "prompt": body or header,
             "seconds": seconds,
@@ -98,7 +109,8 @@ def compose_shot_script(script: str, board: dict) -> str:
         duration = shot.get("duration")
         label = f"（{duration:g} 秒）" if isinstance(duration, (int, float)) else ""
         body = "\n\n".join(shot.get("prompts") or [])
-        blocks.append(f"### 镜头 {index:03d}{label}\n{body}")
+        number = int(shot.get("shot_number") or index)
+        blocks.append(f"### 镜头 {number:03d}{label}\n{body}")
     return "\n\n".join(blocks)
 
 

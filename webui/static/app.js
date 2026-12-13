@@ -587,7 +587,7 @@ function renderStep1() {
     ['camera', '拍摄', 'script_camera', '镜号、时长、景别、机位。分屏、画中画、手机竖屏写在机位上。'],
     ['scene', '场景', 'script_scene', '只有地点、时间和光线。'],
     ['props', '道具', 'script_props', '这一场用到的物件。'],
-    ['board', '分镜', 'script_board', '客户写好的分镜贴在这里。里面的规则，分析时照做。空着就由系统写分镜。'],
+    ['board', '分镜', 'script_board', '客户写好的分镜贴在这里。以「镜 1」或「第 1 段」开头的是一个镜头，镜号照写。里面的规则，分析时照做。空着就由系统写分镜。'],
   ];
   const tab = S.scriptTab || 'plot';
   const current = panes.find(p => p[0] === tab) || panes[0];
@@ -601,7 +601,7 @@ function renderStep1() {
       <div class="field"><label>每个分镜（秒）</label><input type="number" min="5" max="60" data-set="seconds_per_shot" data-type="int" value="${esc(s.seconds_per_shot)}"></div>
       ${runBtn(1)}
     </div>
-    <div class="note">剧情、拍摄、场景、道具分开认。镜号和时长只写在一栏里。剧情里写成 P-01、动作、画面这种镜头卡时，按那些卡来，人物表、场次表、经营规则和片头说明只作背景。没有写好的镜头时，才用总时长和每镜秒数来切。「分镜」里如果已经有分段，就按那些段生成；写在里面的规则，分析时照做。这一栏空着，就由系统写分镜。</div>
+    <div class="note">剧情、拍摄、场景、道具分开认。镜号和时长只写在一栏里。写成「镜 44」或「第 44 段」的，镜号照那一行，这一行上的秒数就是这一镜的时长。P-01、动作、画面这种镜头卡也按卡片来。人物表、场次表、经营规则和片头说明只作背景。没有写好的镜头时，才用总时长和每镜秒数来切。</div>
     ${result}
     `);
 }

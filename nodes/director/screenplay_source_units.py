@@ -44,6 +44,7 @@ _CARD_START_RE = re.compile(
     r"^(?:P|片)[-_ ]*(?P<number>\d{1,4})(?:\b|[：:\s])",
     re.IGNORECASE,
 )
+_MIRROR_RE = re.compile(r"^镜(?:头)?[ \t]*(?P<number>\d{1,4})\b")
 _CARD_CONTINUE_RE = re.compile(
     r"^(?:动作(?:开始|过程|结束)|光线|台词|对白|首帧提示词|首帧|入画|运镜|表情|道具|地点)"
     r"[ \t]*[：:]"
@@ -175,6 +176,8 @@ def _card_line_kind(text: str) -> str:
     line = re.sub(r"^(?:[-*•][ \t]+)", "", line)
     if not line:
         return "blank"
+    if _MIRROR_RE.match(line):
+        return "mirror"
     if _CARD_START_RE.match(line):
         return "card"
     if _CARD_CONTINUE_RE.match(line):
@@ -200,7 +203,7 @@ def _shot_card_units(source: str) -> list[dict] | None:
         if newline < 0:
             break
         index = end
-    if not any(_card_line_kind(source[start:end]) in {"card", "open", "continue"}
+    if not any(_card_line_kind(source[start:end]) in {"mirror", "card", "open", "continue"}
                for start, end in spans):
         return None
 
@@ -221,12 +224,22 @@ def _shot_card_units(source: str) -> list[dict] | None:
             elif regions and regions[-1][2] == "context":
                 regions[-1] = (regions[-1][0], end, "context", None)
             continue
+        if kind == "mirror":
+            close()
+            number = int(_MIRROR_RE.match(
+                re.sub(r"^(?:[-*•][ \t]+)", "", source[start:end].strip())
+            ).group("number"))
+            current = (start, end, "mirror", number)
+            continue
         if kind == "card":
             close()
             number = int(_CARD_START_RE.match(
                 re.sub(r"^(?:[-*•][ \t]+)", "", source[start:end].strip())
             ).group("number"))
             current = (start, end, "shot", number)
+            continue
+        if current and current[2] == "mirror":
+            current = (current[0], end, "mirror", current[3])
             continue
         if kind == "open":
             bare = re.sub(r"^(?:[-*•][ \t]+)", "", source[start:end].strip())
@@ -254,7 +267,7 @@ def _shot_card_units(source: str) -> list[dict] | None:
     context_n = 1
     shot_n = 1
     for start, end, role, number in regions:
-        if role == "shot":
+        if role in {"shot", "mirror"}:
             unit = _trimmed_unit(
                 source, start, end, f"unit_{shot_n:03d}",
                 is_context=False, is_explicit_shot=True,
@@ -380,6 +393,7 @@ _SPAN_DURATION_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(?:至|到|—|–|-)\s*(\d+(?:\.\d+)?)\s*(?:秒|s)\b",
     re.IGNORECASE,
 )
+_CLOCK_DURATION_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:秒|s)\b", re.IGNORECASE)
 
 
 _ROW_DURATION_RE = re.compile(
@@ -399,6 +413,9 @@ def heading_duration_seconds(text: str):
         start, end = float(span.group(1)), float(span.group(2))
         if end > start:
             return end - start
+    clock = _CLOCK_DURATION_RE.search(first)
+    if clock:
+        return float(clock.group(1))
     row = _ROW_DURATION_RE.match(first)
     return float(row.group(1)) if row else None
 
