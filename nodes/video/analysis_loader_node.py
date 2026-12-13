@@ -11,20 +11,32 @@ from __future__ import annotations
 import json
 import os
 
+from ai_film_editor_nodes.nodes.director.asset_catalog import merge_cast, parse_catalog
 from ai_film_editor_nodes.nodes.director.cast_names import apply_people
 from ai_film_editor_nodes.nodes.director.customer_board import job_script
 from ai_film_editor_nodes.nodes.video._common import project_dir
 
 
-def _people_for_project(analysis_file: str, cast: list, shots: list) -> tuple[list, list]:
-    """Fold roster codes using the script saved beside this analysis."""
-    script = ""
+def _settings_beside(analysis_file: str) -> dict:
     state_path = os.path.join(os.path.dirname(analysis_file), "ui_state.json")
     try:
         with open(state_path, encoding="utf-8") as handle:
             settings = (json.load(handle) or {}).get("settings") or {}
-        script = job_script(settings)
     except (OSError, ValueError, TypeError):
+        return {}
+    return settings if isinstance(settings, dict) else {}
+
+
+def _catalog_beside(analysis_file: str) -> dict:
+    return parse_catalog(_settings_beside(analysis_file).get("asset_catalog"))
+
+
+def _people_for_project(analysis_file: str, cast: list, shots: list) -> tuple[list, list]:
+    """Fold roster codes using the script saved beside this analysis."""
+    settings = _settings_beside(analysis_file)
+    try:
+        script = job_script(settings)
+    except (TypeError, ValueError):
         script = ""
     return apply_people(cast, shots, script)
 
@@ -123,4 +135,5 @@ class AFE_AnalysisLoader:
         _validate_complete_analysis(data)
         shots, cast = data["shots"], data.get("cast", [])
         cast, shots = _people_for_project(p, cast, shots)
+        cast = merge_cast(cast, _catalog_beside(p))
         return (shots, cast, f"已载入分析结果：{len(shots)} 个分镜，{len(cast)} 个角色")

@@ -60,6 +60,11 @@ class AFE_PropsAnalyzer:
                     "default": DEFAULT_STYLE,
                     "tooltip": "追加到每件道具提示词末尾，接 Director Group 的 style_prompt",
                 }),
+                "asset_catalog": ("STRING", {
+                    "default": "",
+                    "multiline": True,
+                    "tooltip": "客户添加或删除的道具。空着就只用剧本里的道具。",
+                }),
             },
         }
 
@@ -69,7 +74,7 @@ class AFE_PropsAnalyzer:
     CATEGORY = "AI Film Editor/Script"
     OUTPUT_NODE = True
 
-    def analyze_props(self, shot_sequence, style_suffix: str = DEFAULT_STYLE):
+    def analyze_props(self, shot_sequence, style_suffix: str = DEFAULT_STYLE, asset_catalog: str = ""):
         shots = _get_shots(shot_sequence)
 
         # prop_name → {shots: [...]}
@@ -133,6 +138,8 @@ class AFE_PropsAnalyzer:
             lines.append(f"  出现分镜：{shot_ids}")
             lines.append(f"  AI提示词：{p['prompt'][:80]}")
 
+        from ai_film_editor_nodes.nodes.director.asset_catalog import merge_props, parse_catalog
+        props_list = merge_props(props_list, parse_catalog(asset_catalog))
         props_report = "\n".join(lines)
         props_json = json.dumps(props_list, ensure_ascii=False)
 

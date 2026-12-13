@@ -44,6 +44,7 @@ DEFAULTS = {
     "scene_view_picks": "",
     "props_notes": "",
     "props_redo": "",
+    "asset_catalog": "",
     # step 3
     "kf_variants": 1,
     "kf_picks": "",
@@ -108,8 +109,9 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
         labels["1"] = "载入剧本分析结果"
 
     def analyzers():
-        g["2"] = _n("AFE_SceneAnalyzer", shot_sequence=["1", 0])
-        g["3"] = _n("AFE_PropsAnalyzer", shot_sequence=["1", 0])
+        catalog = s.get("asset_catalog") or ""
+        g["2"] = _n("AFE_SceneAnalyzer", shot_sequence=["1", 0], asset_catalog=catalog)
+        g["3"] = _n("AFE_PropsAnalyzer", shot_sequence=["1", 0], asset_catalog=catalog)
         labels["2"] = "整理场景"
         labels["3"] = "整理道具"
 

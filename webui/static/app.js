@@ -7,7 +7,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const STEPS = [
   { n: 1, title: '剧本', sub: '读这一稿', verb: '① 分析剧本' },
-  { n: 2, title: '素材', sub: '分开画、分开改', verb: '② 生成素材' },
+  { n: 2, title: '素材', sub: '添加、删除、单张生成', verb: '② 生成素材' },
   { n: 3, title: '首帧', sub: '用选中的素材', verb: '③ 生成首帧' },
   { n: 4, title: '视频', sub: '从首帧开口', verb: '④ 渲染视频' },
   { n: 5, title: '成片', sub: '接上做好的镜', verb: '⑤ 合成成片' },
@@ -407,7 +407,7 @@ function renderSide() {
     });
     h += '<h4>角色形象</h4>';
     (a.cast || []).forEach((c, j) => {
-      const imgs = (v.cast_images || []).filter(x => x.char === j + 1);
+      const imgs = (v.cast_images || []).filter(x => x.name === c.name);
       const cur = S.sel.cast[j + 1] || (imgs.find(x => x.chosen) || {}).variant || 1;
       const it = imgs.find(x => x.variant === cur) || imgs[0];
       if (it) h += `<div class="sel"><img src="${esc(it.url)}" alt="" class="tall"><span><b>${esc(c.name)}</b><br><small>${it.source === 'upload' ? '你的原图' : '版本 ' + it.variant}</small></span></div>`;
@@ -571,7 +571,7 @@ function renderBoard() {
     <div class="board-top">
       <div>
         <h2>镜头</h2>
-        <p class="mini">素材、首帧、视频分开做。首帧用你选中的图，视频只动这张首帧。</p>
+        <p class="mini">先把人物、场地、道具定下来。可以添加、删除，也可以只生成一个。然后再做首帧，视频只用这张首帧。</p>
       </div>
       <div class="board-actions">${runBtn(2)}${runBtn(3)}${runBtn(4)}${runBtn(5)}</div>
     </div>
@@ -616,53 +616,99 @@ function castNote(name) {
   return coded ? S.castNotes[coded] : '';
 }
 
-/* step 2 ─ assets */
-function renderStep2() {
-  const s = S.settings, v = S.view, a = v.analysis, as = v.assets;
-  let result = '';
-  if (as && a) {
-    const scenes = (a.scenes || []).map((sc, i) => {
-      const cur = S.sel.scene[i + 1] || 1;
-      return `<div class="group"><h3>场景 ${i + 1}：${esc(sc.scene_name)} <small style="color:var(--muted);font-weight:400">选一张作为这个场景所有镜头的地点参考</small> <label class="cast-note">修改意见<textarea data-scene-note="${esc(sc.scene_name)}" rows="2" placeholder="例如：夜间湿漉漉的马路，路边只有一个橙色外卖箱，不要画超市货架">${esc(S.sceneNotes[sc.scene_name] || '')}</textarea></label> <button class="small" data-act="redo-scene" data-scene="${esc(sc.scene_name)}" ${S.run ? 'disabled' : ''}>🔄 重画这个场景</button></h3>
-        <div class="gallery scenes">${VIEWS.map(([key, name], vi) => {
-          const url = (as.scene_images[key] || [])[i];
-          return url ? `<label class="pick ${cur === vi + 1 ? 'on' : ''}"><input type="radio" name="scene${i}" data-sel="scene" data-id="${i + 1}" data-val="${vi + 1}" ${cur === vi + 1 ? 'checked' : ''}>
-            <img src="${esc(url)}" loading="lazy"><div class="cap">${name}</div></label>` : '';
-        }).join('')}</div></div>`;
-    }).join('');
-    const cast = (a.cast || []).map((c, j) => {
-      const imgs = (v.cast_images || []).filter(x => x.char === j + 1);
-      const cur = S.sel.cast[j + 1] || (imgs.find(x => x.chosen) || {}).variant || 1;
-      const shown = castNote(c.name) || c.look || '';
-      return `<div class="group"><h3>角色：${esc(c.name)} ${genderSelect(c.name, c.gender)} <label class="cast-note">外貌，改完只重画这一个<textarea data-cast-note="${esc(c.name)}" rows="2" placeholder="例如：成年女人，黑发扎在脑后，浅米色开衫，卡其百褶裙">${esc(shown)}</textarea></label> <button class="small" data-act="redo-cast" data-char="${j + 1}" ${S.run ? 'disabled' : ''}>🔄 重画这个角色</button></h3>
-        <div class="gallery">${imgs.map(x => `<label class="pick ${cur === x.variant ? 'on' : ''}"><input type="radio" name="cast${j}" data-sel="cast" data-id="${j + 1}" data-val="${x.variant}" ${cur === x.variant ? 'checked' : ''}>
-          <img src="${esc(x.url)}" loading="lazy"><div class="cap">${x.source === 'upload' ? '你的原图' : '版本 ' + x.variant}</div></label>`).join('')}</div></div>`;
-    }).join('');
-    const props = (as.props_images || []).length ? `<div class="group"><h3>道具白底图</h3>
-      <div class="note">每一件都可以上传参考图，再写下要画的样子。点「重画」只改这一件：有参考图时按那张图来改，没有参考图时用这句话替换原来的描述。场景和角色不动。</div>
-      <div class="gallery">${as.props_images.map(p => {
-        const ref = ((S.view.refs || {}).prop || {})[p.name] || '';
-        return `<div class="pick prop-pick" data-prop-name="${esc(p.name)}">
-        <img src="${esc(p.url)}" loading="lazy" style="max-height:130px">
-        <div class="cap">${esc(p.name)}</div>
-        <div class="refrow prop-ref"><div class="thumb">${ref ? `<img src="${esc(ref)}" alt="">` : '<span>无</span>'}</div>
-          <label class="upl">📎 ${ref ? '更换参考图' : '上传参考图'}<input type="file" accept="image/*" data-ref-kind="prop" data-ref-name="${esc(p.name)}"></label></div>
-        <label class="cast-note">修改意见<textarea data-prop-note="${esc(p.name)}" rows="2" placeholder="例如：改成深褐色圆形佛珠，108颗，串成一圈">${esc(S.propNotes[p.name] || '')}</textarea></label>
-        <button class="small" data-act="redo-prop" data-prop="${esc(p.name)}" ${S.run ? 'disabled' : ''}>🔄 重画</button>
-      </div>`;
-      }).join('')}</div></div>` : '';
-    result = `<h3 style="margin:18px 0 0">请挑选</h3>
-      <div class="note">点图片即可选用。编号写成 R3 胖叔的，和胖叔是同一个人。外貌框里的话就是要画的样子，改完只重画这一个。角色有原图时，重画以原图的脸、头发和衣服为准，这句话是在原图上再改的那一句。场景可以单独画：上面每一行的「画这个场景」只画这一处的三张图，角色和道具保持不动。选好后直接进入第 ③ 步。</div>
-      ${scenes}${cast}${props}`;
+function assetCatalog() {
+  try {
+    const data = JSON.parse(S.settings.asset_catalog || '{}');
+    return data && typeof data === 'object' ? data : {};
+  } catch (e) {
+    return {};
   }
-  return card(2, '素材：分开画角色、场景、道具', `
-    <p class="help">场景、角色、道具各画各的。改一个就只重画那一个。点中的那张会在下一步画进首帧，视频再用这张首帧。</p>
+}
+function applyCatalog(kind, items) {
+  const data = assetCatalog();
+  const removed = new Set(data[kind + '_removed'] || []);
+  const seen = new Set();
+  const kept = [];
+  items.forEach(item => {
+    const name = String(item.name || '').trim();
+    if (!name || removed.has(name) || seen.has(name)) return;
+    seen.add(name);
+    kept.push(item);
+  });
+  (data[kind + '_added'] || []).forEach(row => {
+    const name = String(row.name || '').trim();
+    if (!name || removed.has(name) || seen.has(name)) return;
+    seen.add(name);
+    kept.push({ name, look: row.look || '', added: true });
+  });
+  return kept;
+}
+function assetAddForm(kind, namePlaceholder, lookPlaceholder, label) {
+  return `<div class="row" data-asset-form="${kind}">
+    <input type="text" data-asset-name placeholder="${esc(namePlaceholder)}">
+    <input type="text" data-asset-look placeholder="${esc(lookPlaceholder)}" style="flex:1;min-width:220px">
+    <button class="small" data-act="asset-add" data-kind="${kind}" ${S.run ? 'disabled' : ''}>${label}</button>
+  </div>`;
+}
+
+/* step 2 ─ assets. People, places, and props are each their own desk. */
+function renderStep2() {
+  const s = S.settings, v = S.view, a = v.analysis || {}, as = v.assets || {};
+  const people = applyCatalog('cast', (a.cast || []).map(c => ({ name: c.name, look: c.look || '', gender: c.gender })));
+  const places = applyCatalog('scene', (a.scenes || []).map(sc => ({ name: sc.scene_name, look: sc.environment_prompt_en || '' })));
+  const things = applyCatalog('prop', (a.props || []).map(p => ({ name: p.name || p.prop_name, look: p.description_en || p.ai_prompt || '' })));
+  const propImg = {};
+  (as.props_images || []).forEach(p => { if (p.name) propImg[p.name] = p.url; });
+  const cast = people.map((c, j) => {
+    const imgs = (v.cast_images || []).filter(x => x.name === c.name);
+    const cur = S.sel.cast[j + 1] || (imgs.find(x => x.chosen) || {}).variant || 1;
+    const shown = castNote(c.name) || c.look || '';
+    return `<div class="group"><h3>人物：${esc(c.name)} ${genderSelect(c.name, c.gender)}
+      <button class="small" data-act="asset-del" data-kind="cast" data-name="${esc(c.name)}" ${S.run ? 'disabled' : ''}>删除</button></h3>
+      <label class="cast-note">外貌，改完只生成这一个<textarea data-cast-note="${esc(c.name)}" rows="2" placeholder="例如：成年女人，黑发扎在脑后，浅米色开衫">${esc(shown)}</textarea></label>
+      <button class="small" data-act="redo-cast" data-char="${j + 1}" ${S.run ? 'disabled' : ''}>只生成这一个</button>
+      <div class="gallery">${imgs.map(x => `<label class="pick ${cur === x.variant ? 'on' : ''}"><input type="radio" name="cast${j}" data-sel="cast" data-id="${j + 1}" data-val="${x.variant}" ${cur === x.variant ? 'checked' : ''}>
+        <img src="${esc(x.url)}" loading="lazy"><div class="cap">${x.source === 'upload' ? '你的原图' : '版本 ' + x.variant}</div></label>`).join('')}</div></div>`;
+  }).join('');
+  const scenes = places.map((sc, i) => {
+    const cur = S.sel.scene[i + 1] || 1;
+    return `<div class="group"><h3>场地 ${i + 1}：${esc(sc.name)}
+      <button class="small" data-act="asset-del" data-kind="scene" data-name="${esc(sc.name)}" ${S.run ? 'disabled' : ''}>删除</button></h3>
+      <label class="cast-note">样子，改完只生成这一处<textarea data-scene-note="${esc(sc.name)}" rows="2" placeholder="例如：夜间湿漉漉的马路，路边只有一个橙色外卖箱">${esc(S.sceneNotes[sc.name] || sc.look || '')}</textarea></label>
+      <button class="small" data-act="redo-scene" data-scene="${esc(sc.name)}" ${S.run ? 'disabled' : ''}>只生成这一处</button>
+      <div class="gallery scenes">${VIEWS.map(([key, name], vi) => {
+        const url = ((as.scene_images || {})[key] || [])[i];
+        return url ? `<label class="pick ${cur === vi + 1 ? 'on' : ''}"><input type="radio" name="scene${i}" data-sel="scene" data-id="${i + 1}" data-val="${vi + 1}" ${cur === vi + 1 ? 'checked' : ''}>
+          <img src="${esc(url)}" loading="lazy"><div class="cap">${name}</div></label>` : '';
+      }).join('')}</div></div>`;
+  }).join('');
+  const props = things.map(p => {
+    const ref = ((v.refs || {}).prop || {})[p.name] || '';
+    const url = propImg[p.name] || '';
+    return `<div class="group prop-pick" data-prop-name="${esc(p.name)}"><h3>道具：${esc(p.name)}
+      <button class="small" data-act="asset-del" data-kind="prop" data-name="${esc(p.name)}" ${S.run ? 'disabled' : ''}>删除</button></h3>
+      ${url ? `<img src="${esc(url)}" loading="lazy" style="max-height:130px">` : ''}
+      <div class="refrow prop-ref"><div class="thumb">${ref ? `<img src="${esc(ref)}" alt="">` : '<span>无</span>'}</div>
+        <label class="upl">📎 ${ref ? '更换参考图' : '上传参考图'}<input type="file" accept="image/*" data-ref-kind="prop" data-ref-name="${esc(p.name)}"></label></div>
+      <label class="cast-note">样子，改完只生成这一件<textarea data-prop-note="${esc(p.name)}" rows="2" placeholder="例如：深褐色圆形佛珠，108颗，串成一圈">${esc(S.propNotes[p.name] || p.look || '')}</textarea></label>
+      <button class="small" data-act="redo-prop" data-prop="${esc(p.name)}" ${S.run ? 'disabled' : ''}>只生成这一件</button>
+    </div>`;
+  }).join('');
+  return card(2, '素材：人物、场地、道具', `
+    <p class="help">这三样各自独立。添加、删除、只生成一个，都不会把另外两样重画一遍。选中的图会画进后面的首帧，视频再从那张首帧开口。编号写成 R3 胖叔的，和胖叔是同一个人。</p>
     ${renderRefs()}
     <div class="row">
-      <div class="field"><label>每个角色画几个版本</label><input type="number" min="1" max="4" data-set="cast_candidates" data-type="int" value="${esc(s.cast_candidates)}"></div>
-      <label class="switch"><input type="checkbox" data-set="make_props" data-type="bool" ${s.make_props ? 'checked' : ''}> 同时画道具图</label>
-      ${runBtn(2)}
-    </div>${result}`);
+      <div class="field"><label>每个人物画几个版本</label><input type="number" min="1" max="4" data-set="cast_candidates" data-type="int" value="${esc(s.cast_candidates)}"></div>
+    </div>
+    <h3>人物</h3>
+    ${cast || '<p class="mini">还没有人物。分析剧本后会出现，也可以在下面添加。</p>'}
+    ${assetAddForm('cast', '人物名字', '外貌，一句话', '添加人物')}
+    <h3>场地</h3>
+    ${scenes || '<p class="mini">还没有场地。分析剧本后会出现，也可以在下面添加。</p>'}
+    ${assetAddForm('scene', '场地名字', '什么样的地方，一句话', '添加场地')}
+    <h3>道具</h3>
+    ${props || '<p class="mini">还没有道具。分析剧本后会出现，也可以在下面添加。</p>'}
+    ${assetAddForm('prop', '道具名字', '什么样的物件，一句话', '添加道具')}`);
 }
 
 /* optional reference pictures (uploaded by the user) */
@@ -827,6 +873,36 @@ document.addEventListener('click', async ev => {
     const loaded = await loadProject(S.project, true);
     if (!loaded) return;
     return showOk(`已移除「${name}」的参考图。点「现在更新」让它生效。`);
+  }
+  if (act === 'asset-add') {
+    const kind = el.dataset.kind;
+    const box = el.closest('[data-asset-form]');
+    const name = (box?.querySelector('[data-asset-name]')?.value || '').trim();
+    const look = (box?.querySelector('[data-asset-look]')?.value || '').trim();
+    if (!name) return;
+    const data = assetCatalog();
+    const added = (data[kind + '_added'] || []).filter(row => row.name !== name);
+    added.push({ name, look });
+    data[kind + '_added'] = added;
+    data[kind + '_removed'] = (data[kind + '_removed'] || []).filter(item => item !== name);
+    S.settings.asset_catalog = JSON.stringify(data);
+    if (look && kind === 'cast') S.castNotes[name] = look;
+    if (look && kind === 'scene') S.sceneNotes[name] = look;
+    if (look && kind === 'prop') S.propNotes[name] = look;
+    saveSettingsSoon();
+    return render();
+  }
+  if (act === 'asset-del') {
+    const kind = el.dataset.kind;
+    const name = el.dataset.name;
+    const data = assetCatalog();
+    data[kind + '_added'] = (data[kind + '_added'] || []).filter(row => row.name !== name);
+    const removed = new Set(data[kind + '_removed'] || []);
+    removed.add(name);
+    data[kind + '_removed'] = [...removed];
+    S.settings.asset_catalog = JSON.stringify(data);
+    saveSettingsSoon();
+    return render();
   }
   if (act === 'redo-cast') {
     const box = el.closest('.group')?.querySelector('[data-cast-note]');

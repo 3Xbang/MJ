@@ -26,6 +26,7 @@ from ai_film_editor_nodes.webui import graphs
 from ai_film_editor_nodes.nodes.director.script_analysis_session import (
     AnalysisSessionStore, DEFAULT_BATCH_SIZE, script_signature,
 )
+from ai_film_editor_nodes.nodes.director.asset_catalog import merge_cast, merge_props, merge_scenes, parse_catalog
 from ai_film_editor_nodes.nodes.director.cast_names import apply_people, person_name, roster_map
 from ai_film_editor_nodes.nodes.video.asset_stamp import ref_digest, video_needs_current_assets
 from ai_film_editor_nodes.nodes.director.customer_board import job_script
@@ -624,6 +625,11 @@ class Api:
         place_scenes = self._places_from_scene_box(pp, st, session, store, analysis, script, settings) if analysis_current else None
         scenes = place_scenes if place_scenes is not None else (st.get("scenes", []) if analysis_current else [])
         props = st.get("props", []) if analysis_current else []
+        catalog = parse_catalog((settings or {}).get("asset_catalog"))
+        if current_analysis:
+            current_analysis = dict(current_analysis, cast=merge_cast(current_analysis.get("cast") or [], catalog))
+        scenes = merge_scenes(scenes, catalog)
+        props = merge_props(props, catalog)
         assets = st.get("assets") if analysis_current else None
         if assets:
             assets = {"scene_images": {k: [file_url(pname, f, pp) if f else "" for f in files]

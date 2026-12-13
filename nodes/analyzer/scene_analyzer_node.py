@@ -248,6 +248,11 @@ class AFE_SceneAnalyzer:
                     "default": DEFAULT_STYLE,
                     "tooltip": "追加到每个场景提示词末尾，接 Director Group 的 style_prompt",
                 }),
+                "asset_catalog": ("STRING", {
+                    "default": "",
+                    "multiline": True,
+                    "tooltip": "客户添加或删除的场地。空着就只用剧本里的场地。",
+                }),
             },
         }
 
@@ -257,7 +262,7 @@ class AFE_SceneAnalyzer:
     CATEGORY = "AI Film Editor/Script"
     OUTPUT_NODE = True
 
-    def analyze_scenes(self, shot_sequence, style_suffix: str = DEFAULT_STYLE):
+    def analyze_scenes(self, shot_sequence, style_suffix: str = DEFAULT_STYLE, asset_catalog: str = ""):
         shots = _get_shots(shot_sequence)
 
         # scene_name → {shots, lighting_style, time_of_day, weather, location}
@@ -468,6 +473,8 @@ class AFE_SceneAnalyzer:
             lines.append(f"  英文名：{s['scene_name_en']}")
             lines.append(f"  环境提示词：{s['environment_prompt_en']}")
 
+        from ai_film_editor_nodes.nodes.director.asset_catalog import merge_scenes, parse_catalog
+        scenes = merge_scenes(scenes, parse_catalog(asset_catalog))
         scene_report = "\n".join(lines)
         scenes_json = json.dumps(scenes, ensure_ascii=False)
 
