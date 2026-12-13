@@ -1310,14 +1310,13 @@ def _phase1_source_coverage_errors(shots: list, scene_map: list[dict], target_co
                 continue
             if not block_id:
                 continue
-            units = _source_units_for_block(block)
+            units = [unit for unit in _source_units_for_block(block)
+                     if not unit.get("is_context")]
             allowed_ids = {str(value) for value in (block.get("batch_unit_ids") or [])}
             if allowed_ids:
-                units = [unit for unit in units
-                         if unit["unit_id"] in allowed_ids or unit.get("is_context")]
-            # A pre-heading scene/environment fragment is prompt context, not
-            # a shot. It must remain available to the model but must not consume
-            # a shot slot or make a complete explicit-shot batch fail coverage.
+                units = [unit for unit in units if unit["unit_id"] in allowed_ids]
+            # A cast list, scene schedule, or pre-heading fragment is prompt
+            # context. It must not consume a shot slot or fail coverage.
             explicit = explicit_shot_units(units)
             if explicit:
                 units = explicit

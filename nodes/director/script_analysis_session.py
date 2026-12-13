@@ -20,7 +20,7 @@ from ai_film_editor_nodes.nodes.director.screenplay_source_units import (
     source_units_with_offsets,
 )
 
-SCHEMA_VERSION = "afe-analysis-session-v1"
+SCHEMA_VERSION = "afe-analysis-session-v2"
 DEFAULT_BATCH_SIZE = 1
 
 
@@ -176,7 +176,10 @@ class AnalysisSessionStore:
                 refined = refine_source_units(item.get("source_text", ""), total)
                 if len(refined) > len(item.get("units", [])):
                     item["units"] = refined
-                    item["unit_ids"] = [unit["unit_id"] for unit in refined]
+                    item["unit_ids"] = [
+                        unit["unit_id"] for unit in refined if not unit.get("is_context")
+                    ]
+                    item["context_units"] = [unit for unit in refined if unit.get("is_context")]
             all_units = [
                 (item["source_block_id"], unit)
                 for item in manifest

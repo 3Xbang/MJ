@@ -860,8 +860,19 @@ class Api:
                         units = [dict(unit) for unit in source_range.get("units", [])]
                         if not units:
                             units = _source_units_with_offsets(block.get("source_text", ""))
+                        manifest_context = []
+                        for manifest_item in session.get("source_manifest", []):
+                            if str(manifest_item.get("source_block_id")) != block_id:
+                                continue
+                            manifest_context = [
+                                str(unit.get("text") or "").strip()
+                                for unit in manifest_item.get("context_units") or []
+                                if str(unit.get("text") or "").strip()
+                            ]
+                            break
                         block["prompt_source_text"] = "\n".join(
-                            [unit["text"] for unit in units if unit.get("is_context")]
+                            manifest_context
+                            + [unit["text"] for unit in units if unit.get("is_context")]
                             + [unit["text"] for unit in units
                                if unit["unit_id"] in source_ranges[block_id]]
                         )

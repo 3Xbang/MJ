@@ -22,6 +22,22 @@ STORYBOARD_ROW_RE = re.compile(
     r"(?P<duration>\d+(?:\.\d+)?)\s*(?:s|秒)\b",
     re.IGNORECASE | re.MULTILINE,
 )
+# A cast list or scene schedule is production context. It names who and where,
+# but it is not a shot, and coverage must not demand a picture for it.
+_CATALOG_HEADING_RE = re.compile(
+    r"^(?:#{1,6}[ \t]*)?(?:\d+(?:\.\d+)+[ \t]*)?"
+    r"(?:人物表|角色表|演员表|人物造型|场次表|场景表|物件清单|全局视觉|视觉风格|视觉设定)\b"
+)
+_ROSTER_RE = re.compile(
+    r"^(?:[-*][ \t]*)?(?:编号[ \t]*)?R\d+\b"
+    r"|^(?:[-*][ \t]*)?场[ \t]*\d+[ \t]*[：:]"
+    r"|^(?:[-*][ \t]*)?S\d+(?:[ \t]|[：:.—\-])"
+)
+_SHOT_BODY_RE = re.compile(
+    r"(?:^|\n)[ \t]*"
+    r"(?:动作(?:开始|过程|结束)?|光线|台词|对白|首帧提示词|首帧|画面事实|入画|运镜|表情|道具|地点)"
+    r"[ \t]*[：:]"
+)
 
 
 def _trimmed_unit(source: str, start: int, end: int, unit_id: str, **metadata) -> dict:
@@ -133,7 +149,63 @@ def source_units_with_offsets(source_text: str) -> list[dict]:
         units = [merged] + units[2:]
         for index, unit in enumerate(units, 1):
             unit["unit_id"] = f"unit_{index:03d}"
-    return units
+    return _apply_catalog_context(source, units)
+
+
+def _catalog_unit(text: str) -> bool:
+    """A cast sheet, scene schedule, or one of their rows. Not a shot card."""
+    raw = str(text or "").strip()
+    if not raw or _SHOT_BODY_RE.search(raw):
+        return False
+    first = re.sub(r"^#{1,6}[ \t]*", "", raw.splitlines()[0].strip())
+    if _CATALOG_HEADING_RE.match(first) or _ROSTER_RE.match(first):
+        return True
+    compact = re.sub(r"\s+", " ", raw)
+    return bool(re.search(r"(?:人物表|场次表|角色表|演员表)", compact)) and bool(
+        re.search(r"(?:编号[ \t]*R\d+|场[ \t]*\d+[ \t]*[：:]|S\d+[ \t])", compact)
+    )
+
+
+def _apply_catalog_context(source: str, units: list[dict]) -> list[dict]:
+    """Pull cast lists and scene schedules out of the shot-unit sequence."""
+    result = []
+    context_n = 1
+    shot_n = 1
+    for unit in units:
+        if unit.get("is_explicit_shot") or unit.get("is_context"):
+            result.append(unit)
+            continue
+        text = unit["text"]
+        body = _SHOT_BODY_RE.search(text)
+        if body and body.start() > 0 and _catalog_unit(text[:body.start()]):
+            prefix = _trimmed_unit(
+                source, unit["start"], unit["start"] + body.start(),
+                f"context_{context_n:03d}", is_context=True, is_explicit_shot=False,
+            )
+            context_n += 1
+            if prefix:
+                result.append(prefix)
+            text = text[body.start():]
+            start = unit["start"] + body.start()
+        else:
+            start = unit["start"]
+        if _catalog_unit(text):
+            piece = _trimmed_unit(
+                source, start, unit["end"], f"context_{context_n:03d}",
+                is_context=True, is_explicit_shot=False,
+            )
+            context_n += 1
+            if piece:
+                result.append(piece)
+            continue
+        piece = _trimmed_unit(
+            source, start, unit["end"], f"unit_{shot_n:03d}",
+            is_context=False, is_explicit_shot=False,
+        )
+        shot_n += 1
+        if piece:
+            result.append(piece)
+    return result
 
 
 def refine_source_units(source_text: str, minimum_count: int) -> list[dict]:

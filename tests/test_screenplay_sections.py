@@ -36,6 +36,26 @@ def test_boxes_join_under_their_own_headings_and_shots_come_from_camera():
     assert "甲抬头" in context and "纸箱板" in context
 
 
+def test_cast_sheet_and_scene_schedule_are_context_not_shots():
+    script = (
+        "1.1 人物表\n"
+        "编号 R1 小宇：二十五岁，伦敦郊区小超市合伙人、管外卖。R2 小舟：小宇女朋友，管收银。\n"
+        "1.2 场次表\n"
+        "S1 店内 22:05 — 对账：净利一万二，卡里零。\n"
+        "场 2：S3 店门口 22:20 — 五家店都在赚，都没存下。\n"
+        "场 5：S1 + S2 夜 / 清晨 — 铁律：剩四只能变资产，不能变成本。\n"
+        "动作：小舟低头对账，手指按在账单最后一行。\n"
+        "光线：冷白 6000K\n"
+        "台词：小舟“这个月净利，一万二。”\n"
+    )
+    units = source_units_with_offsets(script)
+    context = "\n".join(unit["text"] for unit in units if unit.get("is_context"))
+    shots = [unit["text"] for unit in units if not unit.get("is_context")]
+    assert "人物表" in context and "场次表" in context and "场 2" in context
+    assert shots and shots[0].startswith("动作：")
+    assert all(not text.startswith("场 ") and "人物表" not in text for text in shots)
+
+
 def test_analysis_graph_receives_the_joined_screenplay():
     prompt, _labels = build_prompt(1, "afe_project", {
         "script": "甲说话。",
