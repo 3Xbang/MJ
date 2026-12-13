@@ -28,9 +28,9 @@ DEFAULTS = {
     "duration": 180,
     "seconds_per_shot": 15,
     "seed": 42,
-    # test mode: only the first N shots go through keyframes / video
+    # Only the first N shots get a keyframe and a video. The full film is the later pass.
     "test_mode": True,
-    "test_shots": 2,
+    "test_shots": 1,
     # step 2
     "make_props": True,
     "cast_candidates": 3,

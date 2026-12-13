@@ -68,7 +68,7 @@ def main():
             check("version label shown in the header", "版本" in page.inner_text("#ver"), page.inner_text("#ver"))
             page.evaluate("() => { S.open = {1: true}; render(); }")
             check("page loads, 5 steps shown", page.locator("#stepper .step-chip").count() == 5)
-            check("test mode banner visible by default", "试跑模式已开启" in page.inner_text("#banner"))
+            check("limited-shot banner visible by default", "先做前" in page.inner_text("#banner"))
             page.screenshot(path=f"{SHOTS}/01_start.png")
 
             # step 1 — failure path first (needs a script)

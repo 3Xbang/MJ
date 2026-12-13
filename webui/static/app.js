@@ -6,11 +6,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const STEPS = [
-  { n: 1, title: '剧本', sub: '拆成分镜、场景、角色', verb: '① 分析剧本' },
-  { n: 2, title: '素材', sub: '场景图、角色形象、道具', verb: '② 生成素材' },
-  { n: 3, title: '首帧', sub: '每个分镜的第一帧画面', verb: '③ 生成首帧' },
-  { n: 4, title: '视频', sub: '导演台出画面和声音', verb: '④ 渲染视频' },
-  { n: 5, title: '成片', sub: '拼成完整影片', verb: '⑤ 合成成片' },
+  { n: 1, title: '剧本', sub: '读这一稿', verb: '① 分析剧本' },
+  { n: 2, title: '素材', sub: '分开画、分开改', verb: '② 生成素材' },
+  { n: 3, title: '首帧', sub: '用选中的素材', verb: '③ 生成首帧' },
+  { n: 4, title: '视频', sub: '从首帧开口', verb: '④ 渲染视频' },
+  { n: 5, title: '成片', sub: '接上做好的镜', verb: '⑤ 合成成片' },
 ];
 const VIEWS = [['est', '全景'], ['med', '中景'], ['atm', '氛围']];
 
@@ -445,11 +445,12 @@ function render() {
 
 function renderBanner() {
   const s = S.settings;
+  const chain = `<div class="chain"><b>素材</b><span>画进</span><b>首帧</b><span>再动</span><b>视频</b></div>`;
   $('#banner').innerHTML = s.test_mode
-    ? `<div class="banner test"><div class="grow"><b>试跑模式已开启</b>：先做前 <input type="number" min="1" max="50" style="width:64px" data-set="test_shots" data-type="int" value="${esc(s.test_shots)}"> 镜。关掉之后再画，会把整条片做完，已经画好的不重做。</div>
-       <label class="switch"><input type="checkbox" data-set="test_mode" data-type="bool" checked> 试跑</label></div>`
-    : `<div class="banner live"><div class="grow"><b>整条片</b>：按剧本里的全部镜头往下画。</div>
-       <label class="switch"><input type="checkbox" data-set="test_mode" data-type="bool"> 试跑</label></div>`;
+    ? `<div class="banner work">${chain}<div class="grow"><b>先做前 <input type="number" min="1" max="50" style="width:64px" data-set="test_shots" data-type="int" value="${esc(s.test_shots)}"> 镜</b>。角色、场景、道具分开画、分开改。这一轮的首帧只用你选中的那些图，视频再从这张首帧开口。做好的不重画。</div>
+       <label class="switch"><input type="checkbox" data-set="test_mode" data-type="bool" checked> 只做这几镜</label></div>`
+    : `<div class="banner live">${chain}<div class="grow"><b>整条片</b>。全部镜头都做。首帧和视频仍然用你选中的素材，已经做好的不重做。</div>
+       <label class="switch"><input type="checkbox" data-set="test_mode" data-type="bool"> 只做这几镜</label></div>`;
 }
 
 function renderStepper() {
@@ -459,9 +460,9 @@ function renderStepper() {
     const busy = S.run && S.run.stage === st.n;
     const stale = staleSet.has(st.n);
     const cls = busy ? 'busy' : stale ? 'stale' : done(st.n) ? 'done' : st.n === cur ? 'cur' : '';
-    const status = busy ? '进行中' : stale ? '要更新' : done(st.n) ? '好了' : st.n === cur ? '接着做' : '还没做';
+    const mark = busy ? '进行中' : stale ? '要更新' : done(st.n) ? '好了' : '';
     return `<button class="step-chip ${cls}" data-act="goto" data-step="${st.n}"><span class="n">${done(st.n) && !busy ? '✓' : st.n}</span>
-      <span><span class="t">${st.title}</span><br><span class="s">${status}</span></span></button>`;
+      <span><span class="t">${st.title}</span><br><span class="s">${mark ? mark + ' · ' : ''}${st.sub}</span></span></button>`;
   }).join('');
 }
 
@@ -564,11 +565,14 @@ function renderBoard() {
   const body = shots.length ? filmReel(shots) : `<div class="empty-board">
       <h2>镜头表</h2>
       <p>左边分栏写入剧情、拍摄、场景和道具。客户有分镜就贴在「分镜」里，按客户的分镜来。</p>
-      <p>分析之后，每一镜按时间排在这里。同一机位写成接上上一镜，换机位写成新机位。人物、首帧、视频和成片从上面的进度打开，不用再翻四层折叠页。</p>
+      <p>分析之后，镜头排在这里。先生成素材，再生成首帧，再渲染视频。每一步都可以只重做一处。首帧用你选中的角色、场景和道具，视频只动这张首帧。</p>
     </div>`;
   return `<section class="board">
     <div class="board-top">
-      <h2>镜头</h2>
+      <div>
+        <h2>镜头</h2>
+        <p class="mini">素材、首帧、视频分开做。首帧用你选中的图，视频只动这张首帧。</p>
+      </div>
       <div class="board-actions">${runBtn(2)}${runBtn(3)}${runBtn(4)}${runBtn(5)}</div>
     </div>
     ${body}
@@ -651,8 +655,8 @@ function renderStep2() {
       <div class="note">点图片即可选用。编号写成 R3 胖叔的，和胖叔是同一个人。外貌框里的话就是要画的样子，改完只重画这一个。角色有原图时，重画以原图的脸、头发和衣服为准，这句话是在原图上再改的那一句。场景可以单独画：上面每一行的「画这个场景」只画这一处的三张图，角色和道具保持不动。选好后直接进入第 ③ 步。</div>
       ${scenes}${cast}${props}`;
   }
-  return card(2, '素材：场景、角色、道具', `
-    <p class="help">AI 会为每个场景画 3 张图（全景、中景、氛围），为每个角色画几个版本供你挑选，并画出道具图。</p>
+  return card(2, '素材：分开画角色、场景、道具', `
+    <p class="help">场景、角色、道具各画各的。改一个就只重画那一个。点中的那张会在下一步画进首帧，视频再用这张首帧。</p>
     ${renderRefs()}
     <div class="row">
       <div class="field"><label>每个角色画几个版本</label><input type="number" min="1" max="4" data-set="cast_candidates" data-type="int" value="${esc(s.cast_candidates)}"></div>
@@ -775,7 +779,7 @@ function renderStep5() {
     <div class="row"><a href="${esc(m.url)}" download="${esc(m.file)}"><button>⬇ 下载成片</button></a>
     <span class="help" style="margin:0">文件位置：ComfyUI/output/afe_projects/${esc(S.project)}/${esc(m.file)}</span></div>` : '';
   return card(5, '成片：合成完整影片', `
-    <p class="help">把所有分镜视频按剧本顺序拼成一部完整影片。在第 ④ 步勾选了「成片不用」的镜头会被排除。</p>
+    <p class="help">把已经做好的分镜视频按顺序接起来。某一镜还没出视频，就先留着，不必为了成片重做整条。</p>
     <div class="row">
       <div class="field"><label>文件名</label><input type="text" data-set="output_name" value="${esc(s.output_name)}"></div>
       ${runBtn(5)}
