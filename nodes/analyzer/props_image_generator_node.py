@@ -52,6 +52,55 @@ def _load_models():
     return model, clip, vae
 
 
+def parse_prop_redo(text: str) -> dict[str, int]:
+    """'佛珠:2' keeps a count so the next redraw is a new picture. A bare name counts as 1."""
+    out: dict[str, int] = {}
+    for part in re.split(r"[,;，；\n]+", text or ""):
+        part = part.strip()
+        if not part:
+            continue
+        match = re.match(r"^(.+?)\s*[:=：]\s*(\d+)$", part)
+        if match:
+            out[match.group(1).strip()] = int(match.group(2))
+        else:
+            out[part] = max(out.get(part, 0), 1)
+    return out
+
+
+def prop_text_prompt(name: str, description: str, note: str) -> str:
+    """White-background product sentence. A note is added on top, like a keyframe revision."""
+    body = (description or "").strip() or name
+    prompt = (
+        f"Product photography, pure white studio background, clean isolated {body}, "
+        "no shadows, no environment, no people, studio lighting, 8k"
+    )
+    note = " ".join(str(note or "").split())
+    if not note:
+        return prompt
+    return (
+        prompt
+        + " Apply this correction exactly, and ignore any earlier description that conflicts with it: "
+        + note
+    )
+
+
+def prop_edit_prompt(note: str) -> str:
+    """Edit the uploaded object. The photo stays the object; the note is the change."""
+    note = " ".join(str(note or "").split())
+    change = ""
+    if note:
+        change = (
+            " Apply this correction exactly, and ignore any earlier description that conflicts with it: "
+            + note
+        )
+    return (
+        "[Image_1] is the only object to copy. Product photography on a pure white background. "
+        "Keep this object's shape, color and details. One object only."
+        + change
+        + " No people, no extra objects, no text."
+    )
+
+
 def _generate_prop_image(clip, vae, base_model, prop_prompt, seed, size, steps):
     """Generate one white-background prop image using Krea 2."""
     Krea2PW  = _get_node("Krea2PromptWeight")
@@ -193,36 +242,23 @@ class AFE_PropsImageGenerator:
         made = reused = 0
 
         note_map = parse_scene_notes(revision_notes)   # prop_name -> correction text
-        # Build redo set from comma/semicolon-separated prop names
-        redo_set: set[str] = set()
-        for part in re.split(r"[,;，；\s]+", redo_props or ""):
-            part = part.strip()
-            if part:
-                redo_set.add(part)
+        redo_map = parse_prop_redo(redo_props)
 
         for i, prop in enumerate(props):
             name = prop.get("name", f"prop_{i+1}")
             note = note_map.get(name, "")
-            # Use the AI prompt from PropsAnalyzer if available; a correction replaces it entirely
-            if note:
-                ai_prompt = note
-            else:
-                ai_prompt = prop.get("ai_prompt", "") or prop.get("prompt_en", "")
-
-            if ai_prompt:
-                prompt = f"Product photography, pure white studio background, clean isolated {ai_prompt}, " \
-                         f"no shadows, no environment, no people, studio lighting, 8k"
-            else:
-                desc = prop.get("description_en", "") or prop.get("description", "")
-                prompt = f"Product photography, pure white studio background, clean isolated {name}, " \
-                         f"{desc}. No shadows, no environment, no people, studio lighting, 8k"
+            described = prop.get("ai_prompt", "") or prop.get("prompt_en", "") \
+                or prop.get("description_en", "") or prop.get("description", "")
+            prompt = prop_text_prompt(name, described, note)
+            edit_prompt = prop_edit_prompt(note)
 
             seed_i = seed + i * 100
             mine = user_refs.load_user_ref(project_name, "prop", name)
             mine_sig = tensor_sig(mine) if mine is not None else ""
-            # Include redo flag in signature so "重画" forces a fresh generation
-            redo_flag = "1" if name in redo_set else "0"
-            sig = md5(prompt, seed_i, size, steps, "orig" if mine is not None else "krea", mine_sig, redo_flag)[:8]
+            salt = redo_map.get(name, 0)
+            # A note on an uploaded photo is an edit. The photo alone stays the reference.
+            how = "qwen" if mine is not None and note else ("orig" if mine is not None else "krea")
+            sig = md5(prompt, seed_i, size, steps, how, mine_sig, str(salt))[:8]
             path = os.path.join(props_dir, f"P{i + 1}_{sig}.png")
             logger.info("[AFE_PropsImageGenerator] Prop %d/%d: %s", i+1, len(props), name[:50])
 
@@ -230,7 +266,10 @@ class AFE_PropsImageGenerator:
                 images.append(load_png(path)); reused += 1
             else:
                 try:
-                    if mine is not None:                      # the user's own picture: use it as is
+                    if mine is not None and note:
+                        img = user_refs.qwen_variant(
+                            fit_to_canvas(mine, size, size, "pad"), edit_prompt, seed_i + salt)
+                    elif mine is not None:
                         img = fit_to_canvas(mine, size, size, "pad")
                     else:
                         if model is None:
@@ -238,7 +277,7 @@ class AFE_PropsImageGenerator:
                         img = _generate_prop_image(
                             clip=clip, vae=vae, base_model=model,
                             prop_prompt=prompt,
-                            seed=seed_i,
+                            seed=seed_i + salt,
                             size=size, steps=steps,
                         )
                     save_png(img, path)
@@ -248,7 +287,7 @@ class AFE_PropsImageGenerator:
                     logger.error("[AFE_PropsImageGenerator]   ✗ %s: %s", name, e)
                     failures.append({"asset_id": prop.get("asset_id") or f"prop:{name}", "error": str(e), "remediation": "retry prop generation or upload a prop reference"})
                     continue
-            manifest.append({"asset_id": prop.get("asset_id") or f"prop:{name}", "prop_id": prop.get("prop_id", f"prop_{i + 1:03d}"), "index": i + 1, "name": name, "source": "uploaded" if mine is not None else "generated", "file": f"props/{os.path.basename(path)}"})
+            manifest.append({"asset_id": prop.get("asset_id") or f"prop:{name}", "prop_id": prop.get("prop_id", f"prop_{i + 1:03d}"), "index": i + 1, "name": name, "source": "edited" if how == "qwen" else ("uploaded" if mine is not None else "generated"), "file": f"props/{os.path.basename(path)}"})
 
         if failures:
             raise RuntimeError("Prop reference generation failed: " + json.dumps(failures, ensure_ascii=False))

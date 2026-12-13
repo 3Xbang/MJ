@@ -314,17 +314,34 @@ def frame_layout(shot: dict) -> str:
     return ""
 
 
-def supplied_prompts(shot: dict) -> list[str]:
-    """Prompts the customer, or the model applying the customer's rules, already wrote."""
-    for key in ("generation_prompts", "customer_prompts"):
-        raw = (shot or {}).get(key)
-        if isinstance(raw, str) and raw.strip():
-            return [raw.strip()]
-        if isinstance(raw, list):
-            prompts = [str(item).strip() for item in raw if str(item).strip()]
-            if prompts:
-                return prompts
+def _prompt_list(shot: dict, key: str) -> list[str]:
+    raw = (shot or {}).get(key)
+    if isinstance(raw, str) and raw.strip():
+        return [raw.strip()]
+    if isinstance(raw, list):
+        return [str(item).strip() for item in raw if str(item).strip()]
     return []
+
+
+def supplied_prompts(shot: dict) -> list[str]:
+    """Prompts the customer, or the model applying the customer's rules, already wrote.
+
+    A ruled prompt that grew by a large block the segment does not contain is the rules
+    text copied in by mistake. The still and the clip then use the segment itself.
+    """
+    generation = _prompt_list(shot, "generation_prompts")
+    customer = _prompt_list(shot, "customer_prompts")
+    if generation and customer and len(generation) == len(customer):
+        chosen = []
+        for ruled, segment in zip(generation, customer):
+            if len(ruled) > len(segment) + 160:
+                chosen.append(segment)
+            else:
+                chosen.append(ruled)
+        return chosen
+    if generation:
+        return generation
+    return customer
 
 
 def production_clause(shot: dict) -> str:

@@ -95,8 +95,7 @@ function syncFromSettings() {
   S.redo.scene = parsePairs(s.scene_redo);
   S.redo.kf = parsePairs(s.kf_redo);
   S.redo.video = parsePairs(s.video_redo);
-  S.redo.prop = {};
-  String(s.props_redo || '').split(/[,;，；\s]+/).filter(Boolean).forEach(n => { S.redo.prop[n] = 1; });
+  S.redo.prop = parsePairs(s.props_redo);
   S.long = parsePairs(s.long_takes);
   S.links = parseLinkText(s.shot_links);
   S.notes = parseLinkText(s.kf_notes);
@@ -121,7 +120,7 @@ function syncToSettings() {
   s.cast_notes = composeLinks(S.castNotes);
   s.scene_notes = composeLinks(S.sceneNotes);
   s.props_notes = composeLinks(S.propNotes);
-  s.props_redo = Object.keys(S.redo.prop || {}).join(', ');
+  s.props_redo = composePairs(S.redo.prop);
   s.skip_shots = [...S.skip].join(', ');
   s.cast_genders = Object.entries(S.genders).filter(([, v]) => v === 'female' || v === 'male')
     .map(([k, v]) => `${k}:${v}`).join(', ');
@@ -311,6 +310,7 @@ async function monitorPrompt(run, pid, stage = 1, part = 'all', restored = false
     render();
     showOk(part === 'cast' ? '角色已重画完成，请在上面重新挑选'
       : part === 'scene' ? '这一处场景已重画，其他场景没有动'
+      : part === 'prop' ? '这一件道具已重画，其他道具、场景和角色没有动'
       : part === 'kf' ? '这一张首帧已重画，其他分镜没有动'
       : `「${STEPS[stage - 1].title}」完成` + (stage < 5 ? `，可以进行下一步 ${STEPS[stage].verb}` : '，成片已生成'));
   } else if (c.cancelled) {
@@ -627,13 +627,19 @@ function renderStep2() {
         <div class="gallery">${imgs.map(x => `<label class="pick ${cur === x.variant ? 'on' : ''}"><input type="radio" name="cast${j}" data-sel="cast" data-id="${j + 1}" data-val="${x.variant}" ${cur === x.variant ? 'checked' : ''}>
           <img src="${esc(x.url)}" loading="lazy"><div class="cap">${x.source === 'upload' ? '你的原图' : '版本 ' + x.variant}</div></label>`).join('')}</div></div>`;
     }).join('');
-    const props = (as.props_images || []).length ? `<div class="group"><h3>道具白底图</h3><div class="gallery">${as.props_images.map(p =>
-      `<div class="pick prop-pick" data-prop-name="${esc(p.name)}">
+    const props = (as.props_images || []).length ? `<div class="group"><h3>道具白底图</h3>
+      <div class="note">每一件都可以上传参考图，再写下修改意见。点「重画」只改这一件：有参考图时按那张图来改，没有参考图时把这句话加在原来的道具描述上。场景和角色不动。</div>
+      <div class="gallery">${as.props_images.map(p => {
+        const ref = ((S.view.refs || {}).prop || {})[p.name] || '';
+        return `<div class="pick prop-pick" data-prop-name="${esc(p.name)}">
         <img src="${esc(p.url)}" loading="lazy" style="max-height:130px">
         <div class="cap">${esc(p.name)}</div>
-        <label class="cast-note">修改意见<textarea data-prop-note="${esc(p.name)}" rows="2" placeholder="例如：深褐色圆形佛珠，108颗，串成手串">${esc(S.propNotes[p.name] || '')}</textarea></label>
+        <div class="refrow prop-ref"><div class="thumb">${ref ? `<img src="${esc(ref)}" alt="">` : '<span>无</span>'}</div>
+          <label class="upl">📎 ${ref ? '更换参考图' : '上传参考图'}<input type="file" accept="image/*" data-ref-kind="prop" data-ref-name="${esc(p.name)}"></label></div>
+        <label class="cast-note">修改意见<textarea data-prop-note="${esc(p.name)}" rows="2" placeholder="例如：改成深褐色圆形佛珠，108颗，串成一圈">${esc(S.propNotes[p.name] || '')}</textarea></label>
         <button class="small" data-act="redo-prop" data-prop="${esc(p.name)}" ${S.run ? 'disabled' : ''}>🔄 重画</button>
-      </div>`).join('')}</div></div>` : '';
+      </div>`;
+      }).join('')}</div></div>` : '';
     result = `<h3 style="margin:18px 0 0">请挑选</h3>
       <div class="note">点图片即可选用。角色有原图时，重画以原图的脸、头发和衣服为准，修改意见是在原图上再改的那一句。场景可以单独画：上面每一行的「画这个场景」只画这一处的三张图，角色和道具保持不动。选好后直接进入第 ③ 步。</div>
       ${scenes}${cast}${props}`;
@@ -842,7 +848,7 @@ document.addEventListener('click', async ev => {
     }
     const k = el.dataset.prop;
     S.redo.prop[k] = (S.redo.prop[k] || 0) + 1;
-    saveSettingsSoon(); return runStage(2, 'all');
+    saveSettingsSoon(); return runStage(2, 'prop');
   }
   if (act === 'redo-kf') {
     const k = el.dataset.shot;
@@ -917,6 +923,12 @@ document.addEventListener('input', ev => {
   if (el.dataset.sceneNote) {
     const v = el.value.trim();
     if (v) S.sceneNotes[el.dataset.sceneNote] = v; else delete S.sceneNotes[el.dataset.sceneNote];
+    syncToSettings();
+    saveSettingsSoon();
+  }
+  if (el.dataset.propNote) {
+    const v = el.value.trim();
+    if (v) S.propNotes[el.dataset.propNote] = v; else delete S.propNotes[el.dataset.propNote];
     syncToSettings();
     saveSettingsSoon();
   }

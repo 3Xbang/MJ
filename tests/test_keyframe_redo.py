@@ -79,6 +79,28 @@ def test_part_kf_cannot_leak_into_another_step():
     assert stage_part(3, "cast") == "all"
     assert stage_part(2, "scene") == "scene"
     assert stage_part(3, "scene") == "all"
+    assert stage_part(2, "prop") == "prop"
+    assert stage_part(3, "prop") == "all"
+
+
+def test_one_prop_redraw_leaves_scenes_and_cast_out():
+    prompt, labels = graphs.build_prompt(2, "afe_project", {"make_props": True}, "out", "prop")
+    assert "5" in prompt and "4" not in prompt and "6" not in prompt
+    assert labels["5"] == "只重画这一件道具"
+    assert prompt["5"]["inputs"]["revision_notes"] == ""
+    assert prompt["5"]["inputs"]["redo_props"] == ""
+
+
+def test_a_keyframe_revision_overrides_the_exact_copy_lock():
+    from ai_film_editor_nodes.nodes.video.shot_keyframe_node import build_keyframe_prompt
+    shot = {"generation_prompts": ["近景，店内。只有一个人站在柜台前。"],
+            "customer_prompts": ["近景，店内。只有一个人站在柜台前。"]}
+    text = build_keyframe_prompt(shot, ["小宇"], "style", revision="茶杯换成白瓷杯")
+    assert text.index("茶杯换成白瓷杯") < text.index("One panel")
+    assert "match the supplied character reference exactly" not in text
+    bare = build_keyframe_prompt(shot, ["小宇"], "style")
+    assert "茶杯换成白瓷杯" not in bare
+    assert "match the supplied character reference exactly" in bare
 
 
 def test_revision_text_is_kept_and_a_blank_note_adds_nothing():

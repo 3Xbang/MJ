@@ -31,20 +31,23 @@ NEGATIVE_PROMPT = (
     "text, watermark, logo, signature, ugly, deformed, blurry, low quality"
 )
 
-_VIEW_SUFFIX = {
+# The camera sentence leads. A suffix after a long place description was ignored,
+# so all three pictures came out as the same front view.
+_VIEW_LEAD = {
     "establishing": (
-        "Wide establishing shot, full environment and layout visible, "
-        "cinematic wide angle, eye level."
+        "Wide front view of the entire empty place, eye level, the full layout visible. "
+        "Not a close-up and not a side view."
     ),
     "medium": (
-        "Medium shot from a different angle, key set pieces and "
-        "fixtures in detail, side view."
+        "Side view of the same empty place from the left, medium distance, "
+        "the fixtures seen from the side. Not the front view and not a close-up."
     ),
     "atmosphere": (
-        "Close-up of surfaces, materials and lighting, "
-        "atmospheric detail, shallow depth of field."
+        "Close-up of one surface inside the same empty place, materials and lighting "
+        "filling the frame. Not a wide shot and not a view of the whole room."
     ),
 }
+_VIEW_SEED = {"establishing": 0, "medium": 101, "atmosphere": 307}
 
 
 def parse_scene_notes(text: str) -> dict[str, str]:
@@ -74,8 +77,8 @@ def scene_view_prompt(env_desc: str, render_style: str, view_key: str, note: str
         )
     else:
         place = env_desc
-    base = f"{place}, {render_style}, empty scene, no people"
-    return f"{base}. {_VIEW_SUFFIX[view_key]}"
+    camera = _VIEW_LEAD[view_key]
+    return f"{camera} Place: {place}. {render_style}. Empty scene, no people."
 
 
 def _get_node(name: str):
@@ -343,7 +346,7 @@ class AFE_SceneImageGenerator:
         limit, redo_map = scene_draw_limit(redo_scenes, scene_names, only_listed, focus_scene)
 
         for i, scene in enumerate(scenes):
-            # One clean English place description; the 3 views differ only by camera suffix.
+            # One place description. Each view leads with its own camera and its own seed.
             scene_name = str(scene.get("scene_name") or scene.get("name") or "")
             if limit is not None and i not in limit:
                 for view_key, batch_list in [("establishing", establishing),
@@ -368,7 +371,7 @@ class AFE_SceneImageGenerator:
                     or scene.get("environment_description_en") \
                     or scene.get("name", f"scene_{i+1}")
             note = note_map.get(scene_name, "")
-            prompts = {key: scene_view_prompt(env_desc, render_style, key, note) for key in _VIEW_SUFFIX}
+            prompts = {key: scene_view_prompt(env_desc, render_style, key, note) for key in _VIEW_LEAD}
             logger.info("[AFE_SceneImageGenerator] Scene %d/%d: %s", i+1, len(scenes), env_desc[:60])
             mine = user_refs.load_user_ref(project_name, "scene", scene_name)
             mine_sig = tensor_sig(mine) if mine is not None else ""
@@ -376,7 +379,7 @@ class AFE_SceneImageGenerator:
             for view_key, batch_list in [("establishing", establishing),
                                           ("medium",        medium),
                                           ("atmosphere",    atmosphere)]:
-                seed_i = seed + i * 100 + salt * 9973
+                seed_i = seed + i * 100 + salt * 9973 + _VIEW_SEED[view_key]
                 # An uploaded scene image is never used directly as the empty
                 # location slot. Run every view through an image-edit pass that
                 # removes people and preserves only the architecture, fixtures,
@@ -398,12 +401,12 @@ class AFE_SceneImageGenerator:
                                 )
                             img = user_refs.qwen_variant(
                                 fit_to_canvas(mine, width, height, "crop"),
+                                _VIEW_LEAD[view_key] + " "
                                 "[Image_1] This is a location reference. Rebuild the SAME architecture, "
                                 "materials, fixtures, colors and lighting as an EMPTY set. Remove every "
                                 "person, character, face, body, animal and human trace. Do not add props "
                                 "that are not part of the location. "
-                                + correction
-                                + _VIEW_SUFFIX[view_key], seed_i)
+                                + correction, seed_i)
                         else:
                             if model is None:
                                 model, clip, vae = _load_models()

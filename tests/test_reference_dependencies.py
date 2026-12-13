@@ -85,6 +85,46 @@ def test_keyframe_all_generation_failures_are_reported_and_blocked():
                 raise AssertionError("all failed keyframes were reported as successful")
 
 
+def test_a_prop_note_edits_the_uploaded_reference_and_keeps_the_object():
+    source = torch.zeros(1, 8, 8, 3)
+    seen = []
+    with tempfile.TemporaryDirectory() as project:
+        with patch.object(props_image_generator_node, "project_dir", return_value=project), \
+             patch.object(props_image_generator_node.user_refs, "load_user_ref", return_value=source), \
+             patch.object(props_image_generator_node.user_refs, "qwen_variant",
+                          side_effect=lambda image, prompt, seed: seen.append(prompt) or image):
+            result = props_image_generator_node.AFE_PropsImageGenerator().generate(
+                "", props_json=json.dumps([{"name": "佛珠", "ai_prompt": "brown prayer beads"}]),
+                size=8, steps=4, approved=True, project_name="project",
+                revision_notes="佛珠: 深褐色圆形，108颗，串成一圈",
+                redo_props="佛珠:1")
+    assert seen and "[Image_1]" in seen[0] and "108颗" in seen[0]
+    manifest = json.loads(result["ui"]["afe_manifest"][0])
+    assert manifest[0]["source"] == "edited"
+
+
+def test_an_uploaded_prop_without_a_note_stays_the_picture():
+    source = torch.ones(1, 8, 8, 3)
+    with tempfile.TemporaryDirectory() as project:
+        with patch.object(props_image_generator_node, "project_dir", return_value=project), \
+             patch.object(props_image_generator_node.user_refs, "load_user_ref", return_value=source), \
+             patch.object(props_image_generator_node.user_refs, "qwen_variant",
+                          side_effect=AssertionError("a note-free reference must not be redrawn")):
+            result = props_image_generator_node.AFE_PropsImageGenerator().generate(
+                "", props_json=json.dumps([{"name": "佛珠", "ai_prompt": "brown prayer beads"}]),
+                size=8, steps=4, approved=True, project_name="project")
+    manifest = json.loads(result["ui"]["afe_manifest"][0])
+    assert manifest[0]["source"] == "uploaded"
+
+
+def test_a_prop_note_without_a_photo_keeps_the_original_description():
+    prompt = props_image_generator_node.prop_text_prompt("佛珠", "brown prayer beads", "深褐色圆形，108颗")
+    assert "brown prayer beads" in prompt and "108颗" in prompt
+    plain = props_image_generator_node.prop_text_prompt("佛珠", "brown prayer beads", "")
+    assert plain.startswith("Product photography, pure white studio background, clean isolated brown prayer beads,")
+    assert "correction" not in plain
+
+
 def test_uploaded_scene_reference_is_processed_as_an_empty_scene_for_every_view():
     source = torch.zeros(1, 8, 8, 3)
     edit_prompts = []
@@ -99,6 +139,9 @@ def test_uploaded_scene_reference_is_processed_as_an_empty_scene_for_every_view(
                 width=8, height=8, steps=8, approved=True, project_name="project")
     assert len(edit_prompts) == 3
     assert all("Remove every person" in prompt and "EMPTY set" in prompt for prompt in edit_prompts)
+    assert edit_prompts[0].startswith("Wide front view")
+    assert edit_prompts[1].startswith("Side view")
+    assert edit_prompts[2].startswith("Close-up")
     manifest = json.loads(result["ui"]["afe_manifest"][0])
     assert len(manifest) == 3 and all(item["source"] == "uploaded" for item in manifest)
 

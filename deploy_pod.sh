@@ -147,14 +147,13 @@ get(K, 'diffusion_models/krea2_turbo_fp8_scaled.safetensors', 'diffusion_models'
 get(K, 'text_encoders/qwen3vl_4b_fp8_scaled.safetensors', 'text_encoders')
 get(K, 'vae/qwen_image_vae.safetensors', 'vae')
 
-# ③ 首帧 / 九视图：Qwen Image 2.1
-Q = 'toxicdog/Qwen-Image-2.1-INT4ConvRot-ComfyUI'
-get(Q, 'diffusion_models/qwen_image_2.1_int8_convrot.safetensors', 'unet',
-    'qwen_image_2.1_turbo_int8_convrot.safetensors')
+# ③ 首帧 / 九视图：Comfy-Org 官方免费 Qwen Image 2.1 Turbo（int8）
+# 文件名与 UNETLoader 一致。已有同名文件会跳过，新 Pod 才会拉官方权重。
+Q = 'Comfy-Org/Qwen-Image-2.1'
+get(Q, 'diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors', 'unet')
 get(Q, 'vae/qwen_image_2.1_vae_bf16.safetensors', 'vae')
 get(Q, 'text_encoders/qwen3vl_8b_int8_convrot.safetensors', 'text_encoders')
-get('HarleyWang/Qwen-Image-2.1-PE-ComfyUI', 'qwen_image_2.1_pe_i2i_int8_convrot.safetensors',
-    'text_encoders', 'qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors')
+get(Q, 'text_encoders/qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors', 'text_encoders')
 
 # ④ 分镜视频：Wan 2.2
 W = 'Comfy-Org/Wan_2.2_ComfyUI_Repackaged'

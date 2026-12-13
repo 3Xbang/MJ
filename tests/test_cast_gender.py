@@ -82,7 +82,13 @@ def test_asset_step_sends_the_character_revision():
 def test_scene_step_can_redraw_one_place_from_a_note():
     from ai_film_editor_nodes.nodes.analyzer.scene_image_generator_node import scene_view_prompt
     kept = scene_view_prompt("a packing station", "3D cartoon", "establishing")
-    assert kept.startswith("a packing station, 3D cartoon, empty scene, no people. Wide establishing shot")
+    side = scene_view_prompt("a packing station", "3D cartoon", "medium")
+    close = scene_view_prompt("a packing station", "3D cartoon", "atmosphere")
+    assert kept.startswith("Wide front view")
+    assert side.startswith("Side view")
+    assert close.startswith("Close-up")
+    assert len({kept, side, close}) == 3
+    assert "a packing station" in kept
     changed = scene_view_prompt(
         "a supermarket interior", "3D cartoon", "medium", "夜间湿漉漉的马路，路边一个橙色外卖箱",
     )

@@ -40,6 +40,7 @@ from ai_film_editor_nodes.nodes.video._common import (
 
 logger = logging.getLogger("AFE_ShotKeyframeGenerator")
 
+from ai_film_editor_nodes.nodes.video.identity_ref import single_person_reference
 from ai_film_editor_nodes.nodes.video.shot_prompt_contract import (
     build_keyframe_prompt as render_contract_keyframe, normalize_shot, supplied_prompts,
 )
@@ -76,14 +77,18 @@ VIEW_LABEL = ["establishing", "medium", "atmosphere"]
 
 
 def revision_clause(note: str) -> str:
-    """User wording for one frame. Empty notes add nothing to the prompt."""
+    """User wording for one frame. Empty notes add nothing to the prompt.
+
+    The change is stated first. A later sentence that says the reference must be
+    copied exactly would cancel it.
+    """
     note = " ".join(str(note or "").split())
     if not note:
         return ""
     return (
-        " Director revision for this one frame. Apply this change exactly. "
-        "Keep the same people, faces, outfits, and location unless the revision explicitly changes them. "
-        "Revision: " + note
+        "Revision: " + note + ". "
+        "Director revision for this one frame. Apply this change exactly. "
+        "Keep the same people, faces, outfits, and location unless the revision explicitly changes them."
     )
 
 
@@ -93,7 +98,7 @@ def cast_names(cast_data) -> list[str]:
 
 
 def build_keyframe_prompt(shot: dict, char_names: list[str], render_style: str,
-                          prop_names: list[str] | tuple = ()) -> str:
+                          prop_names: list[str] | tuple = (), revision: str = "") -> str:
     """Prompt for Qwen Image 2.1. [Image_1] = set, then the characters, then the props the user
     uploaded pictures for (same [Image_n] convention as AFE_CharacterCard9Views)."""
     shot = normalize_shot(shot)
@@ -102,8 +107,8 @@ def build_keyframe_prompt(shot: dict, char_names: list[str], render_style: str,
     ]
     for k, name in enumerate(char_names):
         lines.append(
-            f"[Image_{k + 2}] is the character {name}. Keep the face, hairstyle, body shape "
-            f"and outfit exactly as shown."
+            f"[Image_{k + 2}] is one photograph of {name}. Keep that face, hairstyle, body shape "
+            f"and outfit. The reference shows one person."
         )
     for k, name in enumerate(prop_names):
         lines.append(
@@ -111,9 +116,29 @@ def build_keyframe_prompt(shot: dict, char_names: list[str], render_style: str,
             f"details, and show it in the frame where the action uses it."
         )
     lines.append("Create ONE new cinematic film frame inside this location.")
+    note = revision_clause(revision)
+    if note:
+        lines.append(note)
     supplied = supplied_prompts(shot)
     if supplied:
         lines.append(supplied[0])
+        if note:
+            identity = (
+                "Apply the revision above. Keep the same people, faces, outfits and place "
+                "except where that revision changes them. "
+            )
+        else:
+            identity = (
+                "Every person must match the supplied character reference exactly: same face, age, hairstyle, body and outfit. "
+                "No extra people. "
+            )
+        lines.append(
+            "Render exactly one vertical photograph of the opening instant only. "
+            "One panel. Do not draw a collage, grid, split screen, storyboard, contact sheet, or extra panels. "
+            "The place is the empty location in [Image_1]; do not switch to another kind of place. "
+            + identity
+            + "Do not draw captions, subtitles, titles, or 花字."
+        )
         return " ".join(lines)
 
     framing = " ".join(x for x in [
@@ -334,15 +359,15 @@ class AFE_ShotKeyframeGenerator:
                 continue
             images = {"image_1": scene_img}
             for k, n in enumerate(in_shot):
-                images[f"image_{k + 2}"] = ref_by_name[n]
+                images[f"image_{k + 2}"] = single_person_reference(ref_by_name[n])
             in_props = [p for p in dict.fromkeys(str(x).strip() for x in (shot.get("props_list") or []))
                         if p in prop_refs]
             for k, p in enumerate(in_props):
                 images[f"image_{len(in_shot) + k + 2}"] = prop_refs[p]
-            prompt = build_keyframe_prompt(shot, in_shot, render_style, in_props)
+            prompt = build_keyframe_prompt(
+                shot, in_shot, render_style, in_props, revision=edit_map.get(sid, ""))
             if link_map.get(sid):
                 prompt += " Continuity direction: " + link_map[sid]
-            prompt += revision_clause(edit_map.get(sid, ""))
             base_sig = md5(prompt, resolution, KEYFRAME_NEGATIVE,
                            *[tensor_sig(t) for t in images.values()])
             salt = redo_map.get(sid, 0)

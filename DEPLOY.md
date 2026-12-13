@@ -46,7 +46,7 @@ cd /workspace/runpod-slim/ComfyUI/custom_nodes && { [ -d ai_film_editor_nodes/.g
 |------|------|
 | ① 剧本解析 | Qwen2.5-7B-Instruct |
 | ② 素材 | Krea 2 Turbo |
-| ③ 首帧 | Qwen Image 2.1 |
+| ③ 首帧 | Qwen Image 2.1 Turbo（Comfy-Org 官方免费 int8） |
 | ④ 视频 | Wan 2.2 I2V 14B + 4 步 LoRA + umT5 + VAE |
 
 **不在默认部署内（后期再加）：** 口型、超分、人脸修复、配音专用模型。

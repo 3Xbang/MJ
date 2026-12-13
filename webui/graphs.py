@@ -94,7 +94,8 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
     """Returns (api_prompt, labels). labels maps node id -> text shown while that node runs.
 
     part "cast" redraws characters only. part "scene" redraws scenes only.
-    part "kf" redraws the one keyframe named by only_shot. "all" runs the whole step."""
+    part "prop" redraws prop pictures only. part "kf" redraws the one keyframe
+    named by only_shot. "all" runs the whole step."""
     s = merged(settings)
     g: dict[str, dict] = {}
     labels: dict[str, str] = {}
@@ -147,15 +148,23 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
 
     elif stage == 2:
         loader()
-        if part != "scene":
-            cast_refs()
-        if part != "cast":
-            analyzers(); scene_images()
-            if part != "scene" and s["make_props"]:
-                g["5"] = _n("AFE_PropsImageGenerator", props_report=["3", 2], props_json=["3", 0],
-                            size=1024, steps=20, seed=int(s["seed"]), approved=True, project_name=project,
-                            revision_notes=s.get("props_notes", ""), redo_props=s.get("props_redo", ""))
-                labels["5"] = "绘制道具图"
+
+        def prop_images(label):
+            g["5"] = _n("AFE_PropsImageGenerator", props_report=["3", 2], props_json=["3", 0],
+                        size=1024, steps=20, seed=int(s["seed"]), approved=True, project_name=project,
+                        revision_notes=s.get("props_notes", ""), redo_props=s.get("props_redo", ""))
+            labels["5"] = label
+
+        if part == "prop":
+            analyzers()
+            prop_images("只重画这一件道具")
+        else:
+            if part != "scene":
+                cast_refs()
+            if part != "cast":
+                analyzers(); scene_images()
+                if part != "scene" and s["make_props"]:
+                    prop_images("绘制道具图")
 
     elif stage == 3:
         one = part == "kf"

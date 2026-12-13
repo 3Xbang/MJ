@@ -64,3 +64,20 @@ def test_a_supplied_prompt_is_copied_whole():
     assert build_video_prompt(shot) == "接上段，同一机位。右侧留白。"
     assert build_keyframe_prompt(shot) == "接上段，同一机位。右侧留白。"
     assert "Frame mode" not in build_video_prompt(shot)
+
+
+def test_a_ruled_prompt_that_swallowed_the_rules_keeps_the_segment():
+    segment = "俯拍，一只手在账单上画线。店内，没有人。"
+    shot = {
+        "customer_prompts": [segment],
+        "generation_prompts": [segment + " " + ("场景说明。" * 40)],
+    }
+    assert build_keyframe_prompt(shot) == segment
+    assert build_video_prompt(shot) == segment
+
+
+def test_a_short_rule_sentence_stays_on_the_segment():
+    segment = "俯拍，一只手在账单上画线。"
+    ruled = segment + " 画面右侧三分之一留白。"
+    shot = {"customer_prompts": [segment], "generation_prompts": [ruled]}
+    assert build_keyframe_prompt(shot) == ruled

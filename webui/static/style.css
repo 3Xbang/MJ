@@ -87,6 +87,9 @@ th { position: sticky; top: 0; background: #f8f9fc; z-index: 1; }
 .pick .cap { text-align: center; font-size: 13px; padding-top: 4px; color: var(--muted); }
 .pick.on .cap { color: var(--brand); font-weight: 700; }
 .pick input { position: absolute; opacity: 0; pointer-events: none; }
+.prop-pick { cursor: default; width: 220px; }
+.prop-pick .refrow { border-bottom: 0; padding-top: 8px; }
+.prop-pick input[type="file"] { position: static; pointer-events: auto; }
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
 .shot { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #fcfcfe; display: flex; flex-direction: column; gap: 6px; }
 .shot img, .shot video { width: 100%; border-radius: 8px; background: #111; aspect-ratio: 16/9; object-fit: cover; }

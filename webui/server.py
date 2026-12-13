@@ -221,10 +221,12 @@ def _validate_analysis_payload(analysis: dict) -> None:
 
 def stage_part(stage: int, requested) -> str:
     """Keep a single-card redo from being widened into a full step."""
-    requested = requested if requested in {"cast", "scene", "kf"} else "all"
+    requested = requested if requested in {"cast", "scene", "prop", "kf"} else "all"
     if requested == "cast" and stage != 2:
         return "all"
     if requested == "scene" and stage != 2:
+        return "all"
+    if requested == "prop" and stage != 2:
         return "all"
     if requested == "kf" and stage != 3:
         return "all"
@@ -283,10 +285,15 @@ def extract_results(stage: int, outputs: dict, part: str = "all") -> dict:
         res["props"] = _first_json(o3, "afe_props", [])
         res["reports"] = {"parse": _text(o1), "scenes": _text(o2), "props": _text(o3)}
     elif stage == 2:
-        if part != "scene":
+        if part == "prop":
+            res["props_files"] = [{"name": m.get("name", ""), "file": m["file"]}
+                                  for m in sorted(_first_json(outputs.get("5", {}), "afe_manifest", []),
+                                                  key=lambda m: m["index"])]
+            res["report"] = _text(outputs.get("5", {}))
+        elif part != "scene":
             res["cast_manifest"] = _first_json(outputs.get("6", {}), "afe_manifest", [])
             res["report"] = _text(outputs.get("6", {}))
-        if part != "cast":
+        if part not in {"cast", "prop"}:
             sm = sorted(_first_json(outputs.get("4", {}), "afe_manifest", []), key=lambda m: m["scene"])
             res["scene_files"] = scene_files_from_manifest(sm)
             res["report"] = _text(outputs.get("4", {})) or res.get("report", "")
@@ -1108,7 +1115,7 @@ class Api:
 
         st = self.state(pp)
         st.setdefault("done", {})[str(stage)] = int(time.time())
-        if part not in {"cast", "scene", "kf"}:
+        if part not in {"cast", "scene", "prop", "kf"}:
             st.setdefault("used", {})[str(stage)] = (st.get("run_settings") or {}).get(str(stage), {})
         if stage == 1:
             write_json(os.path.join(pp, "analysis.json"), res["analysis"])
@@ -1117,7 +1124,12 @@ class Api:
                 st["done"].pop(k, None)
             st.pop("assets", None); st.pop("cast_manifest", None); st.pop("kf_manifest", None); st.pop("movie", None)
         elif stage == 2:
-            if part != "cast":
+            if part == "prop":
+                assets = dict(st.get("assets") or {})
+                if "props_files" in res:
+                    assets["props_files"] = res["props_files"]
+                st["assets"] = assets
+            elif part != "cast":
                 assets = dict(st.get("assets") or {})
                 fresh = res["scene_files"]
                 if part == "scene":
