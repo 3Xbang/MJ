@@ -27,6 +27,8 @@ from ai_film_editor_nodes.nodes.director.script_analysis_session import (
     AnalysisSessionStore, DEFAULT_BATCH_SIZE, script_signature,
 )
 from ai_film_editor_nodes.nodes.director.asset_catalog import merge_cast, merge_props, merge_scenes, parse_catalog
+from ai_film_editor_nodes.nodes.director.shot_assets import apply_shot_assets
+from ai_film_editor_nodes.nodes.video.asset_stamp import read_used
 from ai_film_editor_nodes.nodes.director.cast_names import apply_people, person_name, roster_map
 from ai_film_editor_nodes.nodes.video.asset_stamp import ref_digest, video_needs_current_assets
 from ai_film_editor_nodes.nodes.director.customer_board import job_script
@@ -44,7 +46,8 @@ STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 MIME_NO_CACHE = {"Cache-Control": "no-store"}
 # settings that decide what a step produced; the UI compares them with the current choices
 USED_KEYS = ("cast_picks", "cast_redo", "scene_redo", "scene_view_picks", "kf_picks", "kf_redo", "kf_variants",
-             "kf_notes", "props_notes", "props_redo", "video_redo", "long_takes", "shot_links", "skip_shots")
+             "kf_notes", "props_notes", "props_redo", "shot_cast", "shot_props", "shot_place",
+             "video_redo", "long_takes", "shot_links", "skip_shots")
 
 
 # ── project files ─────────────────────────────────────────────────────────────
@@ -645,9 +648,9 @@ class Api:
                 "kf_manifest": st.get("kf_manifest", []) if analysis_current else [],
                 "reports": st.get("reports", {}) if analysis_current else {},
                 "used": st.get("used", {}),
-                "keyframes": {}, "clips": {}, "movie": None}
+                "keyframes": {}, "clips": {}, "kf_used": {}, "movie": None}
         if current_analysis:
-            linked = link_shots(current_analysis.get("shots", []))
+            linked = apply_shot_assets(link_shots(current_analysis.get("shots", [])), settings or {})
             view["analysis"] = {
                 "shots": [{"id": s.get("shot_id"), "scene": s.get("scene_name"),
                            "continuity": s.get("continuity"), "continuity_from": s.get("continuity_from"),
@@ -665,7 +668,9 @@ class Api:
                            "environment": s.get("environment") or s.get("scene_environment_en"),
                            "lighting": s.get("lighting"), "time_of_day": s.get("time_of_day", ""),
                            "weather": s.get("weather", ""),
-                           "desc": s.get("shot_description") or s.get("action") or ""}
+                           "desc": s.get("shot_description") or s.get("action") or "",
+                           "view": s.get("scene_view") or 0,
+                           "picked": bool(s.get("_picked"))}
                           for s in linked],
                 "cast": [{"name": c.get("name"), "role": c.get("role_type"), "gender": c.get("gender"),
                           "look": c.get("appearance_en")} for c in current_analysis.get("cast", [])],
@@ -679,6 +684,10 @@ class Api:
             for f in os.listdir(kd):
                 if f.endswith(".png") and not re.search(r"_v\d+_[0-9a-f]{8}\.png$", f):
                     view["keyframes"][f[:-4]] = file_url(pname, f"keyframes/{f}", pp)
+                if f.endswith(".json"):
+                    used = read_used(os.path.join(kd, f))
+                    if used:
+                        view["kf_used"][f[:-5]] = used
         cd = os.path.join(pp, "clips")
         if analysis_current and os.path.isdir(cd):
             for f in os.listdir(cd):

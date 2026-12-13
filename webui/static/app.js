@@ -9,7 +9,7 @@ const STEPS = [
   { n: 1, title: '剧本', sub: '读这一稿', verb: '① 分析剧本' },
   { n: 2, title: '素材', sub: '添加、删除、单张生成', verb: '② 生成素材' },
   { n: 3, title: '首帧', sub: '用选中的素材', verb: '③ 生成首帧' },
-  { n: 4, title: '视频', sub: '从首帧开口', verb: '④ 渲染视频' },
+  { n: 4, title: '视频', sub: '每镜自选人物、道具、背景', verb: '④ 渲染视频' },
   { n: 5, title: '成片', sub: '接上做好的镜', verb: '⑤ 合成成片' },
 ];
 const VIEWS = [['est', '全景'], ['med', '中景'], ['atm', '氛围']];
@@ -21,7 +21,7 @@ const S = {
   settings: {},
   sel: { cast: {}, scene: {}, kf: {} },
   redo: { cast: {}, scene: {}, kf: {}, video: {}, prop: {} },
-  long: {}, links: {}, notes: {}, castNotes: {}, sceneNotes: {}, propNotes: {}, genders: {}, skip: new Set(),
+  long: {}, links: {}, shotCast: {}, shotProps: {}, shotPlace: {}, notes: {}, castNotes: {}, sceneNotes: {}, propNotes: {}, genders: {}, skip: new Set(),
   open: {}, tab: 'shots', beat: '', scriptTab: 'plot',
   run: null, dock: null,
   clientId: 'afe-' + Math.random().toString(36).slice(2),
@@ -76,6 +76,37 @@ function parseLinkText(text) {
 }
 const composeLinks = obj => Object.entries(obj).filter(([, v]) => String(v || '').trim())
   .map(([k, v]) => `${k}: ${String(v).replace(/\s+/g, ' ').trim()}`).join('\n');
+function shotKey(raw) {
+  const text = String(raw || '').trim();
+  if (/^\d+$/.test(text)) return 'shot_' + String(Number(text)).padStart(3, '0');
+  const m = text.match(/^shot_(\d+)$/i);
+  return m ? 'shot_' + String(Number(m[1])).padStart(3, '0') : text;
+}
+function parseShotNames(text) {
+  const out = {};
+  String(text || '').split(/\n+/).forEach(line => {
+    const m = line.trim().match(/^(shot_\d+|\d+)\s*[:=：]\s*(.*)$/i);
+    if (!m) return;
+    out[shotKey(m[1])] = m[2].split(/[,，、]+/).map(x => x.trim()).filter(Boolean);
+  });
+  return out;
+}
+const composeShotNames = obj => Object.entries(obj)
+  .map(([k, names]) => `${k}: ${(names || []).join('，')}`).join('\n');
+function parseShotPlaces(text) {
+  const out = {};
+  String(text || '').split(/\n+/).forEach(line => {
+    const m = line.trim().match(/^(shot_\d+|\d+)\s*[:=：]\s*(.+)$/i);
+    if (!m) return;
+    const rest = m[2].trim();
+    const p = rest.match(/^(.+?)(?:\s*[:|：]\s*([123]))?$/);
+    if (!p) return;
+    out[shotKey(m[1])] = { name: p[1].trim(), view: Number(p[2] || 0) };
+  });
+  return out;
+}
+const composeShotPlaces = obj => Object.entries(obj).filter(([, v]) => v && v.name)
+  .map(([k, v]) => `${k}: ${v.name}${v.view ? ':' + v.view : ''}`).join('\n');
 function parseCastNotes(text) {
   const out = {};
   String(text || '').split(/\n+/).forEach(line => {
@@ -98,6 +129,9 @@ function syncFromSettings() {
   S.redo.prop = parsePairs(s.props_redo);
   S.long = parsePairs(s.long_takes);
   S.links = parseLinkText(s.shot_links);
+  S.shotCast = parseShotNames(s.shot_cast);
+  S.shotProps = parseShotNames(s.shot_props);
+  S.shotPlace = parseShotPlaces(s.shot_place);
   S.notes = parseLinkText(s.kf_notes);
   S.castNotes = parseCastNotes(s.cast_notes);
   S.sceneNotes = parseCastNotes(s.scene_notes);
@@ -116,6 +150,9 @@ function syncToSettings() {
   s.video_redo = composePairs(S.redo.video);
   s.long_takes = composePairs(S.long);
   s.shot_links = composeLinks(S.links);
+  s.shot_cast = composeShotNames(S.shotCast);
+  s.shot_props = composeShotNames(S.shotProps);
+  s.shot_place = composeShotPlaces(S.shotPlace);
   s.kf_notes = composeLinks(S.notes);
   s.cast_notes = composeLinks(S.castNotes);
   s.scene_notes = composeLinks(S.sceneNotes);
@@ -376,7 +413,7 @@ async function cancelRun() {
 const norm = t => JSON.stringify(Object.entries(parsePairs(t)).filter(([, v]) => v).sort());
 function changedSince(keys, used) {
   if (!used) return false;                       // projects from before this feature: don't guess
-  return keys.some(k => (k === 'kf_variants' || k === 'shot_links')
+  return keys.some(k => (k === 'kf_variants' || k === 'shot_links' || k === 'shot_cast' || k === 'shot_props' || k === 'shot_place')
     ? String(S.settings[k] || '') !== String((used[k] ?? ''))
     : norm(S.settings[k]) !== norm(used[k]));
 }
@@ -386,7 +423,7 @@ function staleList() {
   const refsChanged = k => u[k] && 'refs' in u[k] && (u[k].refs || '') !== (v.ref_sig || '');
   if (d['2'] && refsChanged('2'))
     out.push({ stage: 2, text: '你上传或更换了参考图，场景和角色需要按新的参考图重画（没变的不会重画）。' });
-  if (d['3'] && (refsChanged('3') || changedSince(['cast_picks', 'cast_redo', 'scene_redo', 'scene_view_picks', 'props_redo', 'kf_picks', 'kf_variants', 'shot_links'], u['3'])))
+  if (d['3'] && (refsChanged('3') || changedSince(['cast_picks', 'cast_redo', 'scene_redo', 'scene_view_picks', 'props_redo', 'kf_picks', 'kf_variants', 'shot_links', 'shot_cast', 'shot_props', 'shot_place'], u['3'])))
     out.push({ stage: 3, text: '角色、场景或道具换过了。请先更新首帧，视频才会用上这些图。没换到的镜头会沿用原来的首帧。' });
   if (d['4'] && (Number(d['3']) > Number(d['4']) || changedSince(['video_redo', 'long_takes', 'shot_links'], u['4'])))
     out.push({ stage: 4, text: '首帧、时长或衔接提示词有变化，视频需要更新（只会重新渲染受影响的分镜）。' });
@@ -786,27 +823,111 @@ async function uploadRef(kind, name, file) {
   showOk(`已上传「${name}」的参考图` + (done(2) ? '。点右边的「现在更新」让它生效。' : '。点「② 生成素材」时会按它来画。'));
 }
 
+function listedShots() {
+  const all = ((S.view.analysis && S.view.analysis.shots) || []);
+  const limit = S.settings.test_mode ? Math.max(1, Number(S.settings.test_shots) || 1) : all.length;
+  const keep = new Set([...Object.keys(S.view.keyframes || {}), ...Object.keys(S.view.clips || {})]);
+  return all.filter((shot, i) => i < limit || keep.has(shot.id));
+}
+function rosterPeople() {
+  const a = (S.view.analysis || {});
+  return applyCatalog('cast', (a.cast || []).map(c => ({ name: c.name, look: c.look || '' })));
+}
+function rosterPlaces() {
+  const a = (S.view.analysis || {});
+  return applyCatalog('scene', (a.scenes || []).map(sc => ({ name: sc.scene_name, look: sc.environment_prompt_en || '' })));
+}
+function rosterProps() {
+  const a = (S.view.analysis || {});
+  return applyCatalog('prop', (a.props || []).map(p => ({ name: p.name || p.prop_name, look: p.description_en || p.ai_prompt || '' })));
+}
+function namesFor(map, id, fallback) {
+  return Object.prototype.hasOwnProperty.call(map, id) ? map[id] : (fallback || []);
+}
+function placeFor(shot) {
+  const picked = S.shotPlace[shot.id];
+  if (picked && picked.name) return picked;
+  const places = rosterPlaces();
+  const index = Math.max(0, places.findIndex(p => p.name === shot.scene));
+  return { name: shot.scene || (places[0] && places[0].name) || '', view: shot.view || S.sel.scene[index + 1] || 1 };
+}
+function personThumb(name) {
+  const imgs = (S.view.cast_images || []).filter(x => x.name === name);
+  const hit = imgs.find(x => x.chosen) || imgs[0];
+  return hit ? hit.url : '';
+}
+function placeThumb(name, view) {
+  const places = rosterPlaces();
+  const index = places.findIndex(p => p.name === name);
+  if (index < 0) return '';
+  const key = (VIEWS[(view || 1) - 1] || VIEWS[0])[0];
+  return (((S.view.assets || {}).scene_images || {})[key] || [])[index] || '';
+}
+function propThumb(name) {
+  const hit = ((S.view.assets || {}).props_images || []).find(p => p.name === name);
+  return hit ? hit.url : '';
+}
+function shotAssetsChanged(shot) {
+  const used = (S.view.kf_used || {})[shot.id];
+  const people = namesFor(S.shotCast, shot.id, shot.chars);
+  const props = namesFor(S.shotProps, shot.id, shot.props);
+  const place = placeFor(shot);
+  if (!used) return !!(S.view.keyframes || {})[shot.id] && !!(S.shotCast[shot.id] || S.shotProps[shot.id] || S.shotPlace[shot.id]);
+  const same = (a, b) => JSON.stringify(a || []) === JSON.stringify(b || []);
+  return !same(used.cast, people) || !same(used.props, props)
+    || String(used.place || '') !== String(place.name || '')
+    || (Number(place.view) && Number(used.view) && Number(used.view) !== Number(place.view));
+}
+function pickChip(kind, shotId, name, on, url) {
+  return `<label class="chip-pick ${on ? 'on' : ''}"><input type="checkbox" data-shot-${kind}="${esc(shotId)}" data-name="${esc(name)}" ${on ? 'checked' : ''}>${url ? `<img src="${esc(url)}" alt="">` : ''}<span>${esc(name)}</span></label>`;
+}
+function assetPicker(shot) {
+  const people = namesFor(S.shotCast, shot.id, shot.chars);
+  const props = namesFor(S.shotProps, shot.id, shot.props);
+  const place = placeFor(shot);
+  const personChips = rosterPeople().map(p => pickChip('cast', shot.id, p.name, people.includes(p.name), personThumb(p.name))).join('');
+  const propChips = rosterProps().map(p => pickChip('prop', shot.id, p.name, props.includes(p.name), propThumb(p.name))).join('');
+  const placeOpts = rosterPlaces().map(p => opt(p.name, p.name, place.name)).join('');
+  const viewOpts = VIEWS.map(([, label], i) => opt(i + 1, label, place.view || 1)).join('');
+  const stale = shotAssetsChanged(shot);
+  const thumb = placeThumb(place.name, place.view);
+  return `<div class="asset-pick">
+      <div class="lab">这一镜的人物</div>
+      <div class="picks">${personChips || '<span class="mini">还没有人物。先在素材里添加。</span>'}</div>
+      <div class="lab">这一镜的道具</div>
+      <div class="picks">${propChips || '<span class="mini">还没有道具。先在素材里添加。</span>'}</div>
+      <div class="lab">这一镜的背景</div>
+      <div class="place-row">${thumb ? `<img src="${esc(thumb)}" alt="">` : ''}
+        <select data-shot-place="${esc(shot.id)}">${placeOpts}</select>
+        <select data-shot-view="${esc(shot.id)}">${viewOpts}</select>
+      </div>
+      ${stale ? '<p class="warn-mini">人物、道具或背景换过了。请先重画这一镜的首帧，视频才会用上这些图。</p>' : ''}
+    </div>`;
+}
+
 /* step 3 ─ keyframes */
 function renderStep3() {
-  const s = S.settings, v = S.view, a = v.analysis;
+  const s = S.settings, v = S.view;
+  const shots = listedShots();
   let result = '';
-  const shots = ((a && a.shots) || []).filter(x => v.keyframes[x.id]);
   if (shots.length) {
     result = `<h3 style="margin:18px 0 0">首帧（${shots.length} 个）</h3>
-      <div class="note">每个分镜的第一帧。在图下写下修改意见，再点「重画」，画面模型会按这句话改这一张，其他分镜不动。画了多个版本的，点下面的小图切换使用哪个。</div>
+      <div class="note">每一镜自己选人物、道具和背景。改完只重画这一张，其他分镜不动。</div>
       <div class="shots">${shots.map(x => {
         const vars = (v.kf_images || []).filter(m => m.shot === x.id);
         const cur = S.sel.kf[x.id] || (vars.find(m => m.chosen) || {}).variant || 1;
-        return `<div class="shot"><img src="${esc(v.keyframes[x.id])}" loading="lazy">
-          <div class="id">${esc(x.id)} <span class="meta">${esc(x.scene)}</span></div>
+        const frame = v.keyframes[x.id];
+        return `<div class="shot">${frame ? `<img src="${esc(frame)}" loading="lazy">` : '<div class="ph">还没有首帧</div>'}
+          <div class="id">${esc(x.id)} <span class="meta">${esc(placeFor(x).name || x.scene || '')}</span></div>
           <div class="desc">${esc(x.desc)}</div>
+          ${assetPicker(x)}
           <label class="kf-note-label">修改意见<textarea class="kf-note" data-kf-note="${esc(x.id)}" rows="2" placeholder="例如：茶杯换成白瓷杯，人物看向镜头">${esc(S.notes[x.id] || '')}</textarea></label>
           ${vars.length > 1 ? `<div class="vars">${vars.map(m => `<label class="pick ${cur === m.variant ? 'on' : ''}"><input type="radio" name="kf${x.id}" data-sel="kf" data-id="${esc(x.id)}" data-val="${m.variant}" ${cur === m.variant ? 'checked' : ''}><img src="${esc(m.url)}" loading="lazy"><div class="cap">v${m.variant}</div></label>`).join('')}</div>` : ''}
-          <div class="tools"><button class="small" data-act="redo-kf" data-shot="${esc(x.id)}" ${S.run ? 'disabled' : ''}>🔄 重画</button></div></div>`;
+          <div class="tools"><button class="small" data-act="redo-kf" data-shot="${esc(x.id)}" ${S.run ? 'disabled' : ''}>${frame ? '重画这一镜' : '生成这一镜'}</button></div></div>`;
       }).join('')}</div>`;
   }
   return card(3, '首帧：每个分镜的第一帧', `
-    <p class="help">用你选中的场景图、角色形象和道具图，为每个分镜画第一帧。后面的视频只动这张图，所以人物、地点和道具都从这里带进去。</p>
+    <p class="help">每一镜用你勾选的人物、道具和背景来画第一帧。后面的视频只动这张图。</p>
     <div class="row">
       <div class="field"><label>每个分镜画几个版本</label><select data-set="kf_variants" data-type="int">${[1, 2, 3].map(n => opt(n, n + ' 个', s.kf_variants)).join('')}</select></div>
       ${runBtn(3)}
@@ -815,22 +936,28 @@ function renderStep3() {
 
 /* step 4 ─ video */
 function renderStep4() {
-  const s = S.settings, v = S.view, a = v.analysis;
-  const shots = ((a && a.shots) || []).filter(x => v.clips[x.id]);
+  const s = S.settings, v = S.view;
+  const shots = listedShots();
   let result = '';
   if (shots.length) {
     result = `<h3 style="margin:18px 0 0">分镜视频（${shots.length} 个）</h3>
-      <div class="note">可以直接播放检查。想让某个镜头更长（一镜到底），在「时长」里填秒数后重新点「④ 渲染视频」。不满意点「重做」。</div>
-      <div class="shots">${shots.map(x => `<div class="shot"><video src="${esc(v.clips[x.id])}" controls preload="metadata"></video>
-        <div class="id">${esc(x.id)} <span class="meta">${esc(x.scene)}</span></div>
+      <div class="note">每一镜自己选人物、道具和背景。改完点「按这些资产重做」，先重画这一镜首帧，再出这一镜视频。其他镜头不动。</div>
+      <div class="shots">${shots.map(x => {
+        const clip = v.clips[x.id];
+        const frame = v.keyframes[x.id];
+        const stale = shotAssetsChanged(x);
+        return `<div class="shot">${clip ? `<video src="${esc(clip)}" controls preload="metadata"></video>` : (frame ? `<img src="${esc(frame)}" loading="lazy">` : '<div class="ph">还没有视频</div>')}
+        <div class="id">${esc(x.id)} <span class="meta">${esc(placeFor(x).name || x.scene || '')}</span></div>
+        ${assetPicker(x)}
         <div class="tools">
           <label>时长 <input type="number" min="3" max="120" placeholder="${esc(x.duration || 5)}" style="width:70px" data-long="${esc(x.id)}" value="${esc(S.long[x.id] || '')}"> 秒</label>
-          <button class="small" data-act="redo-video" data-shot="${esc(x.id)}" ${S.run ? 'disabled' : ''}>🔄 重做</button>
+          <button class="small" data-act="redo-video" data-shot="${esc(x.id)}" ${S.run ? 'disabled' : ''}>${stale || !clip ? '按这些资产重做' : '重做这一镜'}</button>
           <label><input type="checkbox" data-skip="${esc(x.id)}" ${S.skip.has(x.id) ? 'checked' : ''}> 成片不用</label>
-        </div></div>`).join('')}</div>`;
+        </div></div>`;
+      }).join('')}</div>`;
   }
   return card(4, '视频：H3 导演台', `
-    <p class="help">每个镜头从首帧开始生成画面，声音和画面一起出。首帧里已经画进了你选中的角色、场景和道具，所以视频用的就是这些资产。这些图换过之后，要先更新首帧，再出这一镜的视频。同一机位从上一镜的最后一帧接着画，换机位用这一镜的首帧开口。画布是竖屏 768×1344。可以随时点底部的「取消」，已做好的不会丢。</p>
+    <p class="help">每一镜从自己的首帧开口。人物、道具和背景是这一镜勾选的那些图，改完先重画这一镜首帧，再出这一镜视频。同一机位从上一镜最后一帧接着画。画布是竖屏 768×1344。</p>
     <div class="row">
       <label class="switch"><input type="checkbox" data-set="fast" data-type="bool" ${s.fast ? 'checked' : ''}> 快速模式（8 步，先看动作）</label>
       ${runBtn(4)}
@@ -965,7 +1092,17 @@ document.addEventListener('click', async ev => {
     S.redo.kf[k] = (S.redo.kf[k] || 0) + 1; saveSettingsSoon(); return runStage(3, 'kf', k);
   }
   if (act === 'redo-video') {
-    const k = el.dataset.shot; S.redo.video[k] = (S.redo.video[k] || 0) + 1; saveSettingsSoon(); return runStage(4);
+    const k = el.dataset.shot;
+    const shot = listedShots().find(x => x.id === k);
+    S.redo.video[k] = (S.redo.video[k] || 0) + 1;
+    saveSettingsSoon();
+    if (shot && (shotAssetsChanged(shot) || !(S.view.keyframes || {})[k])) {
+      S.redo.kf[k] = (S.redo.kf[k] || 0) + 1;
+      saveSettingsSoon();
+      await runStage(3, 'kf', k);
+      if (!S.dock || S.dock.kind === 'err') return;
+    }
+    return runStage(4);
   }
 });
 
@@ -1001,6 +1138,31 @@ document.addEventListener('change', ev => {
   } else if (el.dataset.skip) {
     if (el.checked) S.skip.add(el.dataset.skip); else S.skip.delete(el.dataset.skip);
     saveSettingsSoon();
+  } else if (el.dataset.shotCast) {
+    const id = el.dataset.shotCast, name = el.dataset.name;
+    const shot = listedShots().find(x => x.id === id);
+    const cur = new Set(namesFor(S.shotCast, id, shot ? shot.chars : []));
+    if (el.checked) cur.add(name); else cur.delete(name);
+    S.shotCast[id] = [...cur];
+    saveSettingsSoon(); render();
+  } else if (el.dataset.shotProp) {
+    const id = el.dataset.shotProp, name = el.dataset.name;
+    const shot = listedShots().find(x => x.id === id);
+    const cur = new Set(namesFor(S.shotProps, id, shot ? shot.props : []));
+    if (el.checked) cur.add(name); else cur.delete(name);
+    S.shotProps[id] = [...cur];
+    saveSettingsSoon(); render();
+  } else if (el.dataset.shotPlace) {
+    const id = el.dataset.shotPlace;
+    const prev = S.shotPlace[id] || {};
+    S.shotPlace[id] = { name: el.value, view: prev.view || 1 };
+    saveSettingsSoon(); render();
+  } else if (el.dataset.shotView) {
+    const id = el.dataset.shotView;
+    const shot = listedShots().find(x => x.id === id) || { id, scene: '' };
+    const prev = placeFor(shot);
+    S.shotPlace[id] = { name: prev.name, view: Number(el.value) };
+    saveSettingsSoon(); render();
   }
 });
 document.addEventListener('input', ev => {

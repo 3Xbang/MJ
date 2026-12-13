@@ -12,6 +12,7 @@ import json
 import os
 
 from ai_film_editor_nodes.nodes.director.asset_catalog import merge_cast, parse_catalog
+from ai_film_editor_nodes.nodes.director.shot_assets import apply_shot_assets
 from ai_film_editor_nodes.nodes.director.cast_names import apply_people
 from ai_film_editor_nodes.nodes.director.customer_board import job_script
 from ai_film_editor_nodes.nodes.video._common import project_dir
@@ -114,7 +115,17 @@ def analysis_path(project_name: str) -> str:
 class AFE_AnalysisLoader:
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"project_name": ("STRING", {"default": "afe_project"})}}
+        return {
+            "required": {"project_name": ("STRING", {"default": "afe_project"})},
+            "optional": {
+                "shot_cast": ("STRING", {"default": "", "multiline": True,
+                                         "tooltip": "每一镜用哪些人物。例：shot_001: 胖叔,老板"}),
+                "shot_props": ("STRING", {"default": "", "multiline": True,
+                                          "tooltip": "每一镜用哪些道具。例：shot_001: 佛珠"}),
+                "shot_place": ("STRING", {"default": "", "multiline": True,
+                                          "tooltip": "每一镜用哪处场地。例：shot_001: 仓库:2"}),
+            },
+        }
 
     RETURN_TYPES = ("SHOT_SEQUENCE", "CAST_DATA", "STRING")
     RETURN_NAMES = ("shot_sequence", "cast_data", "report")
@@ -122,11 +133,12 @@ class AFE_AnalysisLoader:
     CATEGORY = "AI Film Editor/Video"
 
     @classmethod
-    def IS_CHANGED(cls, project_name):
+    def IS_CHANGED(cls, project_name, shot_cast="", shot_props="", shot_place=""):
         p = analysis_path(project_name)
-        return os.path.getmtime(p) if os.path.exists(p) else float("nan")
+        stamp = os.path.getmtime(p) if os.path.exists(p) else float("nan")
+        return (stamp, shot_cast, shot_props, shot_place)
 
-    def load(self, project_name):
+    def load(self, project_name, shot_cast="", shot_props="", shot_place=""):
         p = analysis_path(project_name)
         if not os.path.exists(p):
             raise ValueError(f"项目「{project_name}」还没有剧本分析结果，请先完成第 ① 步「分析剧本」。")
@@ -136,4 +148,12 @@ class AFE_AnalysisLoader:
         shots, cast = data["shots"], data.get("cast", [])
         cast, shots = _people_for_project(p, cast, shots)
         cast = merge_cast(cast, _catalog_beside(p))
+        settings = _settings_beside(p)
+        settings = {
+            **settings,
+            "shot_cast": shot_cast or settings.get("shot_cast") or "",
+            "shot_props": shot_props or settings.get("shot_props") or "",
+            "shot_place": shot_place or settings.get("shot_place") or "",
+        }
+        shots = apply_shot_assets(shots, settings)
         return (shots, cast, f"已载入分析结果：{len(shots)} 个分镜，{len(cast)} 个角色")

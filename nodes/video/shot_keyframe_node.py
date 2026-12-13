@@ -184,6 +184,9 @@ def pick_scene_image(views: list, shot: dict, scene_order: list[str], view_picks
     else:
         raise ValueError(f"No matching scene reference for shot {shot.get('shot_id', '?')}: {name or scene_id}")
     want = view_picks.get(sidx, 0)
+    chosen_view = shot.get("scene_view")
+    if str(chosen_view) in ("1", "2", "3"):
+        want = int(chosen_view) - 1
     available = [i for i, view in enumerate(views) if view is not None and view.shape[0] > sidx]
     if not available:
         raise ValueError(f"No scene image batch contains scene {scene_id or name}")
@@ -263,6 +266,10 @@ class AFE_ShotKeyframeGenerator:
                     "default": "",
                     "tooltip": "当前选中的角色、场景和道具。首帧记下它，视频才知道这张图用的是哪一套资产。",
                 }),
+                "scenes_json": ("STRING", {
+                    "default": "",
+                    "tooltip": "场景表，顺序必须和场景图批次一致，这样每一镜才能换到别的场地。",
+                }),
                 "auto_all": auto_all_input(),
             },
         }
@@ -278,7 +285,7 @@ class AFE_ShotKeyframeGenerator:
                  variants_per_shot=1, picks="", link_prompts="", redo_shots="", scene_view_picks="", approved=False,
                  scene_images_medium=None, scene_images_atmosphere=None, props_images=None,
                  props_manifest="", auto_all=False, only_listed=False, only_shot="", edit_notes="",
-                 asset_stamp=""):
+                 asset_stamp="", scenes_json=""):
         if not gate_is_open(approved, auto_all):
             return closed_result("分镜首帧（生成前请确认场景图和角色参考图）", "ddrd")
 
@@ -291,6 +298,16 @@ class AFE_ShotKeyframeGenerator:
         names = cast_names(cast_data)
         ref_by_name = {n: character_refs[i:i + 1] for i, n in enumerate(names) if i < character_refs.shape[0]}
         scene_order = scene_names_in_order(all_shots)
+        if scenes_json:
+            try:
+                listed = json.loads(scenes_json)
+                names_from_json = [str(item.get("scene_name") or item.get("name") or "").strip()
+                                   for item in listed if isinstance(item, dict)]
+                names_from_json = [name for name in names_from_json if name]
+                if names_from_json:
+                    scene_order = names_from_json
+            except (TypeError, ValueError):
+                pass
         views = [scene_images, scene_images_medium, scene_images_atmosphere]
         view_picks = parse_scene_view_picks(scene_view_picks)
         pick_map = parse_shot_numbers(picks, default_value=1)
@@ -418,7 +435,13 @@ class AFE_ShotKeyframeGenerator:
                 continue
             if files_differ(version_paths[use], current):
                 shutil.copyfile(version_paths[use], current)
-            write_stamp(os.path.join(kf_dir, f"{sid}.json"), str(asset_stamp or ""))
+            place_name = (shot.get("scene_name") or "").strip()
+            write_stamp(os.path.join(kf_dir, f"{sid}.json"), str(asset_stamp or ""), {
+                "cast": list(in_shot),
+                "props": list(in_props),
+                "place": place_name,
+                "view": vidx + 1,
+            })
             chosen_frames.append(label_image(versions[use], f"{sid} v{use + 1}", 768))
             for j, v in enumerate(versions):
                 if v is not None:

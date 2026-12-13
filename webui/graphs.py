@@ -50,6 +50,9 @@ DEFAULTS = {
     "kf_picks": "",
     "kf_redo": "",
     "kf_notes": "",
+    "shot_cast": "",
+    "shot_props": "",
+    "shot_place": "",
     # step 4
     "fast": True,
     "video_width": 480,
@@ -105,7 +108,10 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
     style = s["style"]
 
     def loader():
-        g["1"] = _n("AFE_AnalysisLoader", project_name=project)
+        g["1"] = _n("AFE_AnalysisLoader", project_name=project,
+                    shot_cast=s.get("shot_cast") or "",
+                    shot_props=s.get("shot_props") or "",
+                    shot_place=s.get("shot_place") or "")
         labels["1"] = "载入剧本分析结果"
 
     def analyzers():
@@ -185,7 +191,8 @@ def build_prompt(stage: int, project: str, settings: dict | None, project_path: 
                      only_listed=one, only_shot=only_shot if one else "",
                      edit_notes=s["kf_notes"],
                      scene_view_picks=s["scene_view_picks"], asset_stamp=stamp, approved=True,
-                     scene_images_medium=["4", 1], scene_images_atmosphere=["4", 2])
+                     scene_images_medium=["4", 1], scene_images_atmosphere=["4", 2],
+                     scenes_json=["2", 0])
         if "5" in g:
             g["11"]["inputs"]["props_images"] = ["5", 0]
             g["11"]["inputs"]["props_manifest"] = ["5", 2]

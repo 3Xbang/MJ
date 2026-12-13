@@ -64,14 +64,29 @@ def read_stamp(path: str) -> str:
     return str(data.get("assets") or "")
 
 
-def write_stamp(path: str, stamp: str) -> None:
-    if not stamp:
+def read_used(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError, TypeError):
+        return {}
+    used = data.get("used") if isinstance(data, dict) else None
+    return used if isinstance(used, dict) else {}
+
+
+def write_stamp(path: str, stamp: str, used: dict | None = None) -> None:
+    if not stamp and not used:
         return
     directory = os.path.dirname(path)
     if directory:
         os.makedirs(directory, exist_ok=True)
+    payload = {}
+    if stamp:
+        payload["assets"] = stamp
+    if used:
+        payload["used"] = used
     with open(path, "w", encoding="utf-8") as handle:
-        json.dump({"assets": stamp}, handle, ensure_ascii=False)
+        json.dump(payload, handle, ensure_ascii=False)
 
 
 def video_needs_current_assets(state: dict, ref_sig: str) -> str:

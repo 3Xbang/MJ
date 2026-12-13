@@ -20,7 +20,8 @@ import time
 import numpy as np
 import torch
 
-from ai_film_editor_nodes.nodes.video.asset_stamp import read_stamp
+from ai_film_editor_nodes.nodes.director.shot_assets import assignment_matches
+from ai_film_editor_nodes.nodes.video.asset_stamp import read_stamp, read_used
 from ai_film_editor_nodes.nodes.video._common import (
     auto_all_input, call, check_interrupt, closed_result, extract_last_frame, ffmpeg_exe,
     gate_input, gate_is_open, get_node, get_shots, has_dialogue, load_png, make_progress,
@@ -383,9 +384,16 @@ class AFE_H3Director:
                     bar.update(1)
                 continue
             wanted = str(asset_stamp or "")
-            recorded = read_stamp(os.path.join(kf_dir, f"{sid}.json"))
+            stamp_path = os.path.join(kf_dir, f"{sid}.json")
+            recorded = read_stamp(stamp_path)
             if wanted and recorded != wanted:
                 lines.append(f"  ⚠️ {sid}: 首帧还不是现在选中的角色、场景和道具。请先重画这一镜的首帧，视频才会用上这些图。")
+                failed += 1
+                if bar:
+                    bar.update(1)
+                continue
+            if not assignment_matches(read_used(stamp_path), shot):
+                lines.append(f"  ⚠️ {sid}: 这一镜换过人物、道具或背景。请先重画这一镜的首帧，视频才会用上这些图。")
                 failed += 1
                 if bar:
                     bar.update(1)
